@@ -1,0 +1,104 @@
+# =========================
+# OS & Editor
+# =========================
+.DS_Store
+Thumbs.db
+*.swp
+*.sw?
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+.history
+.atom/
+.svn/
+migrate_working_dir/
+
+# IntelliJ / Android Studio
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# VS Code
+.vscode/*
+!.vscode/extensions.json
+
+# =========================
+# Environment & Credentials
+# =========================
+.env
+.env.*
+!.env.example
+*.local
+
+# Firebase & Android signing secrets (never commit)
+**/google-services.json
+**/GoogleService-Info.plist
+*firebase-adminsdk*.json
+*firebase-service-account*.json
+key.properties
+**/*.keystore
+**/*.jks
+*.pem
+
+# =========================
+# Logs & Coverage
+# =========================
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+coverage/
+.nyc_output/
+
+# =========================
+# Node / NestJS / React (Vite)
+# =========================
+node_modules/
+dist/
+dist-ssr/
+*.tsbuildinfo
+.eslintcache
+
+# Backend runtime uploads & local storage
+/wptmd-backend/uploads/
+/wptmd-backend/storage/
+!/wptmd-backend/uploads/.gitkeep
+!/wptmd-backend/storage/.gitkeep
+
+# =========================
+# Flutter / Dart / Android
+# =========================
+.dart_tool/
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+.build/
+.buildlog/
+.swiftpm/
+.widget_preview/
+**/doc/api/
+**/ios/Flutter/.last_build_id
+/wptmd-frontend-flutter/build/
+/wptmd-frontend-flutter/coverage/
+app.*.symbols
+app.*.map.json
+
+# Android Gradle & build outputs
+/wptmd-frontend-flutter/android/.gradle/
+/wptmd-frontend-flutter/android/captures/
+/wptmd-frontend-flutter/android/gradlew
+/wptmd-frontend-flutter/android/gradlew.bat
+/wptmd-frontend-flutter/android/gradle/wrapper/gradle-wrapper.jar
+/wptmd-frontend-flutter/android/local.properties
+/wptmd-frontend-flutter/android/app/debug/
+/wptmd-frontend-flutter/android/app/profile/
+/wptmd-frontend-flutter/android/app/release/
+**/GeneratedPluginRegistrant.java
+.cxx/
+*.class
+*.pyc
