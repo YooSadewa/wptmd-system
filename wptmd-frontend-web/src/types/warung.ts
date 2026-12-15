@@ -51,32 +51,49 @@ export interface CartItem {
   toppings: CartItemTopping[]
 }
 
-export interface OrderItemSummary {
-  id: number
+export interface OrderToppingSummary {
+  id?: number
   nameSnapshot: string
   priceSnapshot: number
   qty: number
-  note?: string
-  toppings: Array<{ nameSnapshot: string; priceSnapshot: number; qty: number }>
+  isCancelled?: boolean
+  subtotal?: number
+}
+
+export interface OrderItemSummary {
+  id: number
+  kind?: 'menu' | 'topping'
+  nameSnapshot: string
+  priceSnapshot: number
+  qty: number
+  note?: string | null
+  toppings: OrderToppingSummary[]
   isCancelled: boolean
+  subtotal?: number
 }
 
 export interface CustomerOrder {
   id: number
   orderNumber: number
   status: OrderStatus
-  customerName: string
+  note?: string | null
+  customerName?: string
+  createdAt?: string
   createdAtLabel: string
+  subtotal?: number
   items: OrderItemSummary[]
   rejectionReason?: string
 }
 
 export interface CustomerBill {
   publicId: string
+  tableId?: number
   tableNumber: number
   customerName: string
   status: BillStatus
+  totalAmount?: number
   paidAmount: number
+  remainingAmount?: number
   orders: CustomerOrder[]
 }
 
@@ -94,6 +111,40 @@ export interface WarungSettings {
   qrisNmid: string
   qrisImageUrl?: string | null
   hasSellerPin?: boolean
+}
+
+export interface PublicMenuResponse {
+  table: TableRecord
+  warung: WarungSettings
+  hasActiveBill?: boolean
+  categories: Array<{ id: number; name: string; sortOrder: number }>
+  menus: Array<{
+    id: number
+    categoryId: number
+    name: string
+    price: number
+    photoPath: string | null
+    isAvailable: boolean
+    allowedToppingIds: number[]
+  }>
+  toppings: Array<{
+    id: number
+    name: string
+    price: number
+    isAvailable: boolean
+  }>
+}
+
+export interface PublicBillResponse {
+  table: TableRecord
+  warung: WarungSettings
+  bill: CustomerBill
+}
+
+export interface CreatePublicOrderResponse {
+  duplicated: boolean
+  order: CustomerOrder
+  bill: CustomerBill
 }
 
 export interface AdminUser {

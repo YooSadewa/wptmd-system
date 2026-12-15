@@ -11,9 +11,11 @@ interface CartContentProps {
   customerName: string
   onCustomerNameChange: (name: string) => void
   onUpdateQty: (cartItemId: string, nextQty: number) => void
-  onSubmitOrder: () => void
+  onSubmitOrder: () => void | Promise<void>
   onChooseMenu?: () => void
   compactDesktop?: boolean
+  submitting?: boolean
+  submitError?: string
 }
 
 export function CartContent({
@@ -25,6 +27,8 @@ export function CartContent({
   onSubmitOrder,
   onChooseMenu,
   compactDesktop = false,
+  submitting = false,
+  submitError = '',
 }: CartContentProps) {
   const [nameError, setNameError] = useState('')
 
@@ -34,12 +38,13 @@ export function CartContent({
   )
 
   const handleSubmit = () => {
+    if (submitting) return
     if (!customerName.trim()) {
       setNameError('Mohon isi nama kamu dulu sebelum mengirim pesanan.')
       return
     }
     setNameError('')
-    onSubmitOrder()
+    void onSubmitOrder()
   }
 
   if (items.length === 0) {
@@ -233,12 +238,18 @@ export function CartContent({
     return (
       <div className="flex flex-col gap-gutter-md">
         {cartBody}
+        {submitError ? (
+          <p role="alert" className="font-label text-label-md text-primary text-pretty">
+            {submitError}
+          </p>
+        ) : null}
         <button
           type="button"
+          disabled={submitting}
           onClick={handleSubmit}
-          className="w-full min-h-touch-min px-gutter-md bg-primary text-on-primary rounded-md font-label text-label-lg inline-flex items-center justify-center shadow-[0_4px_12px_rgba(200,64,47,0.22)] hover:opacity-95 active:scale-[0.98] cursor-pointer"
+          className="w-full min-h-touch-min px-gutter-md bg-primary text-on-primary rounded-md font-label text-label-lg inline-flex items-center justify-center shadow-[0_4px_12px_rgba(200,64,47,0.22)] hover:opacity-95 active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
         >
-          Kirim Pesanan
+          {submitting ? 'Mengirim pesanan...' : 'Kirim Pesanan'}
         </button>
         <p className="font-body text-body-md text-on-surface-muted text-center flex items-center justify-center gap-gutter-xs">
           <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
@@ -257,12 +268,18 @@ export function CartContent({
       </div>
 
       <footer className="shrink-0 bg-surface-card border-t border-outline-variant px-page-margin md:px-gutter-lg py-gutter-md shadow-[0_-4px_20px_rgba(43,33,28,0.08)] flex flex-col items-center gap-gutter-xs">
+        {submitError ? (
+          <p role="alert" className="w-full font-label text-label-md text-primary text-pretty">
+            {submitError}
+          </p>
+        ) : null}
         <button
           type="button"
+          disabled={submitting}
           onClick={handleSubmit}
-          className="w-full min-h-touch-min px-gutter-lg py-gutter-sm bg-primary text-on-primary rounded-md font-label text-label-lg inline-flex items-center justify-center gap-gutter-sm shadow-[0_4px_12px_rgba(200,64,47,0.22)] hover:opacity-95 active:scale-[0.98] cursor-pointer"
+          className="w-full min-h-touch-min px-gutter-lg py-gutter-sm bg-primary text-on-primary rounded-md font-label text-label-lg inline-flex items-center justify-center gap-gutter-sm shadow-[0_4px_12px_rgba(200,64,47,0.22)] hover:opacity-95 active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
         >
-          Kirim Pesanan
+          {submitting ? 'Mengirim pesanan...' : 'Kirim Pesanan'}
         </button>
         <p className="font-body text-body-md text-on-surface-muted flex items-center gap-gutter-xs">
           <span className="material-symbols-outlined text-[18px]" aria-hidden="true">

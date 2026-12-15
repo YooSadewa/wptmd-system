@@ -1,68 +1,100 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { CartContent } from '../../components/CartContent'
 import { CustomerHeader } from '../../components/CustomerHeader'
 import { FoodImage } from '../../components/FoodImage'
 import { ItemDetailModal } from '../../components/ItemDetailModal'
 import { useWarungStore } from '../../context/WarungStoreContext'
+import { INITIAL_MENUS, INITIAL_TOPPINGS } from '../../data/mockData'
+import type {
+  Category,
+  MenuItem,
+  PublicMenuResponse,
+  Topping,
+} from '../../types/warung'
+import { ApiError, apiRequest, resolveApiUrl } from '../../utils/api'
 import { getCartItemUnitTotal } from '../../utils/billing'
-import type { Category, MenuItem, TableRecord, Topping, WarungSettings } from '../../types/warung'
-import { apiRequest, resolveApiUrl } from '../../utils/api'
 import { formatRupiah } from '../../utils/format'
-
-interface PublicMenuResponse {
-  table: TableRecord
-  warung: WarungSettings
-  categories: Array<{ id: number; name: string; sortOrder: number }>
-  menus: Array<{
-    id: number
-    categoryId: number
-    name: string
-    price: number
-    photoPath: string | null
-    isAvailable: boolean
-    allowedToppingIds: number[]
-  }>
-  toppings: Array<{
-    id: number
-    name: string
-    price: number
-    isAvailable: boolean
-  }>
-}
 
 export function CustomerMenuPage() {
   const { qrToken = 'MDW-M04-9X1Q' } = useParams()
   const navigate = useNavigate()
   const {
-    categories: fallbackCategories,
-    menus: fallbackMenus,
-    toppings: fallbackToppings,
     settings: fallbackSettings,
     getCartForTable,
     getCustomerName,
     setCustomerName,
     addToCart,
     updateCartItemQty,
-    getBillForTable,
-    submitOrder,
+    submitCustomerOrder,
   } = useWarungStore()
 
   const [loadedState, setLoadedState] = useState<{
     token: string
     data: PublicMenuResponse | null
+    errorStatus: number | null
+    errorMessage: string | null
   } | null>(null)
+
+  const loadMenu = useCallback(async () => {
+    try {
+      const res = await apiRequest<PublicMenuResponse>(
+        `/public/m/${encodeURIComponent(qrToken)}`,
+      )
+      setLoadedState({
+        token: qrToken,
+        data: res,
+        errorStatus: null,
+        errorMessage: null,
+      })
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setLoadedState({
+          token: qrToken,
+          data: null,
+          errorStatus: err.status,
+          errorMessage: err.message,
+        })
+      } else {
+        setLoadedState({
+          token: qrToken,
+          data: null,
+          errorStatus: 0,
+          errorMessage: 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.',
+        })
+      }
+    }
+  }, [qrToken])
 
   useEffect(() => {
     let active = true
     apiRequest<PublicMenuResponse>(`/public/m/${encodeURIComponent(qrToken)}`)
       .then((res) => {
         if (!active) return
-        setLoadedState({ token: qrToken, data: res })
+        setLoadedState({
+          token: qrToken,
+          data: res,
+          errorStatus: null,
+          errorMessage: null,
+        })
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (!active) return
-        setLoadedState({ token: qrToken, data: null })
+        if (err instanceof ApiError) {
+          setLoadedState({
+            token: qrToken,
+            data: null,
+            errorStatus: err.status,
+            errorMessage: err.message,
+          })
+        } else {
+          setLoadedState({
+            token: qrToken,
+            data: null,
+            errorStatus: 0,
+            errorMessage: 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.',
+          })
+        }
       })
     return () => {
       active = false
@@ -71,72 +103,79 @@ export function CustomerMenuPage() {
 
   const tableLoading = loadedState?.token !== qrToken
   const publicData = loadedState?.token === qrToken ? loadedState.data : null
+  const errorStatus = loadedState?.token === qrToken ? loadedState.errorStatus : null
+  const errorMessage = loadedState?.token === qrToken ? loadedState.errorMessage : null
 
   const table = publicData?.table
   const warungSettings = publicData?.warung ?? fallbackSettings
 
   const categories: Category[] = useMemo(() => {
-    if (!publicData) return fallbackCategories
-    return publicData.categories.map((c) => ({
-      id: c.id,
-      name: c.name,
-      slug: c.name.trim().toLowerCase(),
-      sortOrder: c.sortOrder,
-      isHidden: false,
-    }))
-  }, [publicData, fallbackCategories])
+    if (!publicData) return []
+    return publicData.categories
+      .map((c) => ({
+        id: c.id,
+        name: c.name,
+        slug: c.name.trim().toLowerCase(),
+        sortOrder: c.sortOrder,
+        isHidden: false,
+      }))
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+  }, [publicData])
 
   const toppings: Topping[] = useMemo(() => {
-    if (!publicData) return fallbackToppings
-    const fallbackByName = new Map(fallbackToppings.map((t) => [t.name, t]))
+    if (!publicData) return []
+    const descByName = new Map(INITIAL_TOPPINGS.map((t) => [t.name, t.description]))
     return publicData.toppings.map((t) => ({
       id: t.id,
       name: t.name,
-      description: fallbackByName.get(t.name)?.description ?? '',
+      description: descByName.get(t.name) ?? '',
       price: t.price,
       isAvailable: t.isAvailable,
       isHidden: false,
     }))
-  }, [publicData, fallbackToppings])
+  }, [publicData])
 
   const menus: MenuItem[] = useMemo(() => {
-    if (!publicData) return fallbackMenus
+    if (!publicData) return []
     const categorySlugById = new Map(categories.map((c) => [c.id, c.slug]))
-    const fallbackByName = new Map(fallbackMenus.map((m) => [m.name, m]))
+    const sampleByName = new Map(INITIAL_MENUS.map((m) => [m.name, m]))
     return publicData.menus.map((m) => {
-      const fb = fallbackByName.get(m.name)
+      const sample = sampleByName.get(m.name)
       return {
         id: m.id,
         categoryId: m.categoryId,
         categorySlug: categorySlugById.get(m.categoryId) ?? 'makanan',
         name: m.name,
-        description: fb?.description ?? '',
+        description: sample?.description ?? '',
         price: m.price,
-        photoUrl: m.photoPath ? resolveApiUrl(m.photoPath) : fb?.photoUrl,
+        photoUrl: m.photoPath ? resolveApiUrl(m.photoPath) : sample?.photoUrl,
         isAvailable: m.isAvailable,
         isHidden: false,
         allowedToppingIds: m.allowedToppingIds,
       }
     })
-  }, [publicData, categories, fallbackMenus])
+  }, [publicData, categories])
 
-  const [selectedCategory, setSelectedCategory] = useState<string>('makanan')
+  const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null)
   const [detailMenu, setDetailMenu] = useState<MenuItem | null>(null)
   const [isMobileCartOpen, setIsMobileCartOpen] = useState(false)
+  const [submittingOrder, setSubmittingOrder] = useState(false)
+  const [submitError, setSubmitError] = useState('')
 
   const cartItems = getCartForTable(qrToken)
   const customerName = getCustomerName(qrToken)
-  const bill = getBillForTable(qrToken)
 
-  const visibleCategories = useMemo(
-    () => categories.filter((c) => !c.isHidden).sort((a, b) => a.sortOrder - b.sortOrder),
-    [categories],
-  )
+  const activeCategory = useMemo(() => {
+    if (categories.length === 0) return null
+    return categories.find((c) => c.id === selectedCategoryId) ?? categories[0]
+  }, [categories, selectedCategoryId])
 
-  const visibleMenus = useMemo(
-    () => menus.filter((m) => !m.isHidden && m.categorySlug === selectedCategory),
-    [menus, selectedCategory],
-  )
+  const isToppingCategory = activeCategory?.slug === 'topping'
+
+  const visibleMenus = useMemo(() => {
+    if (!activeCategory || isToppingCategory) return []
+    return menus.filter((m) => !m.isHidden && m.categoryId === activeCategory.id)
+  }, [menus, activeCategory, isToppingCategory])
 
   const visibleToppings = useMemo(
     () => toppings.filter((t) => !t.isHidden),
@@ -153,6 +192,31 @@ export function CustomerMenuPage() {
     return (
       <div className="min-h-screen bg-surface flex items-center justify-center p-page-margin">
         <p className="font-body text-body-md text-on-surface-muted">Memuat menu meja...</p>
+      </div>
+    )
+  }
+
+  if (errorStatus !== null && errorStatus !== 404) {
+    return (
+      <div className="min-h-screen bg-surface flex items-center justify-center p-page-margin">
+        <div className="max-w-sm w-full bg-surface-card rounded-md p-gutter-lg border border-outline-variant shadow-[0_4px_16px_rgba(43,33,28,0.06)] text-center flex flex-col items-center gap-gutter-md">
+          <div className="w-16 h-16 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center">
+            <span className="material-symbols-outlined text-[32px]" aria-hidden="true">
+              wifi_off
+            </span>
+          </div>
+          <h1 className="font-headline text-headline-md text-on-surface">Gagal memuat menu</h1>
+          <p className="font-body text-body-md text-on-surface-muted">
+            {errorMessage ?? 'Tidak dapat terhubung ke server.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => void loadMenu()}
+            className="w-full min-h-touch-min px-gutter-lg bg-primary text-on-primary rounded-md font-label text-label-lg cursor-pointer"
+          >
+            Coba Lagi
+          </button>
+        </div>
       </div>
     )
   }
@@ -174,10 +238,10 @@ export function CustomerMenuPage() {
           </p>
           <button
             type="button"
-            onClick={() => navigate('/m/MDW-M04-9X1Q')}
+            onClick={() => navigate('/')}
             className="w-full min-h-touch-min px-gutter-lg bg-primary text-on-primary rounded-md font-label text-label-lg cursor-pointer"
           >
-            Buka Menu Meja 4
+            Kembali ke Beranda
           </button>
         </div>
       </div>
@@ -190,6 +254,7 @@ export function CustomerMenuPage() {
       setDetailMenu(menu)
       return
     }
+    setSubmitError('')
     addToCart(qrToken, {
       kind: 'menu',
       menuId: menu.id,
@@ -205,6 +270,7 @@ export function CustomerMenuPage() {
   const handleAddStandaloneTopping = (toppingId: number) => {
     const topping = toppings.find((t) => t.id === toppingId)
     if (!topping || !topping.isAvailable) return
+    setSubmitError('')
     addToCart(qrToken, {
       kind: 'topping',
       toppingId: topping.id,
@@ -216,34 +282,52 @@ export function CustomerMenuPage() {
     })
   }
 
-  const handleOrderSubmit = () => {
-    const created = submitOrder(qrToken)
-    if (created) {
+  const handleOrderSubmit = async () => {
+    if (submittingOrder) return
+    setSubmitError('')
+    setSubmittingOrder(true)
+    const result = await submitCustomerOrder(qrToken)
+    setSubmittingOrder(false)
+    if (result.ok) {
       setIsMobileCartOpen(false)
-      navigate(`/m/${qrToken}/bill`)
+      navigate(`/m/${encodeURIComponent(qrToken)}/bill`)
+      return
+    }
+    setSubmitError(result.error ?? 'Gagal mengirim pesanan.')
+    if (result.status === 409 || result.status === 400) {
+      void loadMenu()
     }
   }
+
+  const categoryHeading =
+    activeCategory?.slug === 'makanan'
+      ? 'Menu Makanan'
+      : activeCategory?.slug === 'minuman'
+        ? 'Menu Minuman'
+        : activeCategory?.slug === 'topping'
+          ? 'Topping Tambahan'
+          : (activeCategory?.name ?? 'Menu')
 
   return (
     <div className="min-h-screen bg-surface flex flex-col">
       <CustomerHeader
         warungName={warungSettings.warungName}
         tableNumber={table.number}
-        billLink={`/m/${qrToken}/bill`}
-        hasActiveBill={bill.orders.length > 0}
+        billLink={`/m/${encodeURIComponent(qrToken)}/bill`}
+        hasActiveBill={Boolean(publicData?.hasActiveBill)}
       />
 
       {/* Mobile & Tablet Category Chips (< lg) */}
       <div className="lg:hidden sticky top-[76px] z-10 bg-surface/95 backdrop-blur-sm border-b border-outline-variant px-page-margin md:px-gutter-lg py-gutter-sm overflow-x-auto no-scrollbar">
         <nav aria-label="Kategori menu" className="flex items-center gap-gutter-sm">
-          {visibleCategories.map((cat) => {
-            const active = selectedCategory === cat.slug
+          {categories.map((cat) => {
+            const active = activeCategory?.id === cat.id
             return (
               <button
                 key={cat.id}
                 type="button"
                 aria-pressed={active}
-                onClick={() => setSelectedCategory(cat.slug)}
+                onClick={() => setSelectedCategoryId(cat.id)}
                 className={`min-h-touch-min px-gutter-lg py-gutter-sm rounded-full font-label text-label-lg inline-flex items-center justify-center whitespace-nowrap transition-colors duration-120 cursor-pointer ${
                   active
                     ? 'bg-primary text-on-primary'
@@ -262,14 +346,14 @@ export function CustomerMenuPage() {
         {/* Desktop Left Category List (lg+) */}
         <aside className="hidden lg:block w-48 shrink-0 sticky top-24">
           <nav aria-label="Kategori menu" className="flex flex-col gap-gutter-xs">
-            {visibleCategories.map((cat) => {
-              const active = selectedCategory === cat.slug
+            {categories.map((cat) => {
+              const active = activeCategory?.id === cat.id
               return (
                 <button
                   key={cat.id}
                   type="button"
                   aria-pressed={active}
-                  onClick={() => setSelectedCategory(cat.slug)}
+                  onClick={() => setSelectedCategoryId(cat.id)}
                   className={`min-h-touch-min px-gutter-md rounded-md font-label text-label-lg text-left inline-flex items-center transition-colors duration-120 cursor-pointer ${
                     active
                       ? 'bg-primary text-on-primary'
@@ -285,15 +369,9 @@ export function CustomerMenuPage() {
 
         {/* Menu List / Grid */}
         <main className="flex-1 min-w-0 w-full flex flex-col gap-gutter-md">
-          <h2 className="font-title text-title-lg text-on-surface">
-            {selectedCategory === 'makanan'
-              ? 'Menu Makanan'
-              : selectedCategory === 'minuman'
-                ? 'Menu Minuman'
-                : 'Topping Tambahan'}
-          </h2>
+          <h2 className="font-title text-title-lg text-on-surface">{categoryHeading}</h2>
 
-          {selectedCategory === 'topping' ? (
+          {isToppingCategory ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-gutter-md">
               {visibleToppings.map((topping) => (
                 <article
@@ -475,8 +553,13 @@ export function CustomerMenuPage() {
             items={cartItems}
             customerName={customerName}
             onCustomerNameChange={(name) => setCustomerName(qrToken, name)}
-            onUpdateQty={(id, nextQty) => updateCartItemQty(qrToken, id, nextQty)}
+            onUpdateQty={(id, nextQty) => {
+              setSubmitError('')
+              updateCartItemQty(qrToken, id, nextQty)
+            }}
             onSubmitOrder={handleOrderSubmit}
+            submitting={submittingOrder}
+            submitError={submitError}
             compactDesktop
           />
         </aside>
@@ -558,9 +641,14 @@ export function CustomerMenuPage() {
               items={cartItems}
               customerName={customerName}
               onCustomerNameChange={(name) => setCustomerName(qrToken, name)}
-              onUpdateQty={(id, nextQty) => updateCartItemQty(qrToken, id, nextQty)}
+              onUpdateQty={(id, nextQty) => {
+                setSubmitError('')
+                updateCartItemQty(qrToken, id, nextQty)
+              }}
               onSubmitOrder={handleOrderSubmit}
               onChooseMenu={() => setIsMobileCartOpen(false)}
+              submitting={submittingOrder}
+              submitError={submitError}
             />
           </aside>
         </div>
@@ -572,6 +660,7 @@ export function CustomerMenuPage() {
         toppings={toppings}
         onClose={() => setDetailMenu(null)}
         onConfirm={({ menu, qty, note, toppings: chosenToppings }) => {
+          setSubmitError('')
           addToCart(qrToken, {
             kind: 'menu',
             menuId: menu.id,

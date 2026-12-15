@@ -6,22 +6,13 @@ import React, {
   useMemo,
   useState,
 } from 'react'
-import {
-  INITIAL_CATEGORIES,
-  INITIAL_CUSTOMER_BILL,
-  INITIAL_MENUS,
-  INITIAL_SETTINGS,
-  INITIAL_TOPPINGS,
-} from '../data/mockData'
+import { INITIAL_SETTINGS } from '../data/mockData'
 import type {
   AdminUser,
   CartItem,
-  Category,
+  CreatePublicOrderResponse,
   CustomerBill,
-  CustomerOrder,
-  MenuItem,
   TableRecord,
-  Topping,
   WarungSettings,
 } from '../types/warung'
 import { ApiError, apiRequest } from '../utils/api'
@@ -29,6 +20,11 @@ import { ApiError, apiRequest } from '../utils/api'
 interface ActionResult {
   ok: boolean
   error?: string
+}
+
+interface SubmitOrderResult extends ActionResult {
+  status?: number
+  bill?: CustomerBill
 }
 
 interface SettingsUpdatePayload {
@@ -43,9 +39,6 @@ interface SettingsUpdatePayload {
 }
 
 interface WarungStoreContextValue {
-  categories: Category[]
-  toppings: Topping[]
-  menus: MenuItem[]
   tables: TableRecord[]
   tablesLoading: boolean
   tablesError: string | null
@@ -62,9 +55,7 @@ interface WarungStoreContextValue {
   setCustomerName: (qrToken: string, name: string) => void
   addToCart: (qrToken: string, item: Omit<CartItem, 'id'>) => void
   updateCartItemQty: (qrToken: string, cartItemId: string, nextQty: number) => void
-  getBillForTable: (qrToken: string) => CustomerBill
-  submitOrder: (qrToken: string) => CustomerOrder | null
-  resetBillForNewOrder: (qrToken: string) => void
+  submitCustomerOrder: (qrToken: string) => Promise<SubmitOrderResult>
   addTable: (tableNumber: number) => Promise<ActionResult>
   toggleTableActive: (tableId: number, nextActive: boolean) => Promise<ActionResult>
   regenerateTableToken: (tableId: number) => Promise<ActionResult>
@@ -74,30 +65,8 @@ interface WarungStoreContextValue {
 
 const WarungStoreContext = createContext<WarungStoreContextValue | null>(null)
 
-const INITIAL_CART_MEJA4: CartItem[] = [
-  {
-    id: 'item-1',
-    kind: 'menu',
-    menuId: 1,
-    name: 'Pempek Kapal Selam',
-    photoUrl: INITIAL_MENUS[0].photoUrl,
-    basePrice: 15000,
-    qty: 1,
-    note: 'Tidak pedas, cuko dipisah',
-    toppings: [{ toppingId: 101, name: 'Telur', price: 4000, qty: 1 }],
-  },
-  {
-    id: 'item-2',
-    kind: 'menu',
-    menuId: 2,
-    name: 'Tekwan Palembang',
-    photoUrl: INITIAL_MENUS[1].photoUrl,
-    basePrice: 12000,
-    qty: 1,
-    note: 'Banyakin bawang goreng',
-    toppings: [{ toppingId: 102, name: 'Kerupuk', price: 2000, qty: 1 }],
-  },
-]
+const CART_STORAGE_PREFIX = 'wptmd_cart_'
+const NAME_STORAGE_PREFIX = 'wptmd_name_'
 
 function extractErrorMessage(err: unknown, fallback: string): string {
   if (err instanceof ApiError) return err.message
@@ -105,11 +74,53 @@ function extractErrorMessage(err: unknown, fallback: string): string {
   return fallback
 }
 
-export function WarungStoreProvider({ children }: { children: React.ReactNode }) {
-  const [categories] = useState<Category[]>(INITIAL_CATEGORIES)
-  const [toppings] = useState<Topping[]>(INITIAL_TOPPINGS)
-  const [menus] = useState<MenuItem[]>(INITIAL_MENUS)
+function generateIdempotencyKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return `ord-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`
+}
 
+function readStoredCart(qrToken: string): CartItem[] {
+  try {
+    const raw = sessionStorage.getItem(`${CART_STORAGE_PREFIX}${qrToken}`)
+    if (!raw) return []
+    const parsed = JSON.parse(raw) as unknown
+    return Array.isArray(parsed) ? (parsed as CartItem[]) : []
+  } catch {
+    return []
+  }
+}
+
+function writeStoredCart(qrToken: string, items: CartItem[]): void {
+  try {
+    if (items.length === 0) {
+      sessionStorage.removeItem(`${CART_STORAGE_PREFIX}${qrToken}`)
+    } else {
+      sessionStorage.setItem(`${CART_STORAGE_PREFIX}${qrToken}`, JSON.stringify(items))
+    }
+  } catch {
+    // Ignore storage errors (e.g., private browsing quota)
+  }
+}
+
+function readStoredName(qrToken: string): string {
+  try {
+    return sessionStorage.getItem(`${NAME_STORAGE_PREFIX}${qrToken}`) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+function writeStoredName(qrToken: string, name: string): void {
+  try {
+    sessionStorage.setItem(`${NAME_STORAGE_PREFIX}${qrToken}`, name)
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function WarungStoreProvider({ children }: { children: React.ReactNode }) {
   const [tables, setTables] = useState<TableRecord[]>([])
   const [tablesLoading, setTablesLoading] = useState(false)
   const [tablesError, setTablesError] = useState<string | null>(null)
@@ -118,15 +129,9 @@ export function WarungStoreProvider({ children }: { children: React.ReactNode })
   const [adminUser, setAdminUser] = useState<AdminUser | null>(null)
   const [isAdminChecking, setIsAdminChecking] = useState(true)
 
-  const [cartsByToken, setCartsByToken] = useState<Record<string, CartItem[]>>({
-    'MDW-M04-9X1Q': INITIAL_CART_MEJA4,
-  })
-  const [namesByToken, setNamesByToken] = useState<Record<string, string>>({
-    'MDW-M04-9X1Q': 'Budi',
-  })
-  const [billsByToken, setBillsByToken] = useState<Record<string, CustomerBill>>({
-    'MDW-M04-9X1Q': INITIAL_CUSTOMER_BILL,
-  })
+  const [cartsByToken, setCartsByToken] = useState<Record<string, CartItem[]>>({})
+  const [namesByToken, setNamesByToken] = useState<Record<string, string>>({})
+  const [idempotencyKeysByToken, setIdempotencyKeysByToken] = useState<Record<string, string>>({})
 
   const refreshAdminData = useCallback(async () => {
     setTablesLoading(true)
@@ -295,116 +300,127 @@ export function WarungStoreProvider({ children }: { children: React.ReactNode })
     [],
   )
 
+  const getCartForTable = useCallback(
+    (qrToken: string) => cartsByToken[qrToken] ?? readStoredCart(qrToken),
+    [cartsByToken],
+  )
+
+  const getCustomerName = useCallback(
+    (qrToken: string) => namesByToken[qrToken] ?? readStoredName(qrToken),
+    [namesByToken],
+  )
+
+  const setCustomerName = useCallback((qrToken: string, name: string) => {
+    writeStoredName(qrToken, name)
+    setNamesByToken((prev) => ({ ...prev, [qrToken]: name }))
+  }, [])
+
+  const addToCart = useCallback((qrToken: string, item: Omit<CartItem, 'id'>) => {
+    const id = `cart-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+    setCartsByToken((prev) => {
+      const current = prev[qrToken] ?? readStoredCart(qrToken)
+      const next = [...current, { ...item, id }]
+      writeStoredCart(qrToken, next)
+      return { ...prev, [qrToken]: next }
+    })
+    setIdempotencyKeysByToken((prev) => ({
+      ...prev,
+      [qrToken]: generateIdempotencyKey(),
+    }))
+  }, [])
+
+  const updateCartItemQty = useCallback((qrToken: string, cartItemId: string, nextQty: number) => {
+    setCartsByToken((prev) => {
+      const list = prev[qrToken] ?? readStoredCart(qrToken)
+      const updated =
+        nextQty <= 0
+          ? list.filter((i) => i.id !== cartItemId)
+          : list.map((i) => (i.id === cartItemId ? { ...i, qty: nextQty } : i))
+      writeStoredCart(qrToken, updated)
+      return { ...prev, [qrToken]: updated }
+    })
+    setIdempotencyKeysByToken((prev) => ({
+      ...prev,
+      [qrToken]: generateIdempotencyKey(),
+    }))
+  }, [])
+
+  const submitCustomerOrder = useCallback(
+    async (qrToken: string): Promise<SubmitOrderResult> => {
+      const cart = cartsByToken[qrToken] ?? readStoredCart(qrToken)
+      const customerName = (namesByToken[qrToken] ?? readStoredName(qrToken)).trim()
+
+      if (cart.length === 0) {
+        return { ok: false, error: 'Keranjang masih kosong.' }
+      }
+      if (!customerName) {
+        return { ok: false, error: 'Mohon isi nama kamu dulu sebelum mengirim pesanan.' }
+      }
+
+      let idempotencyKey = idempotencyKeysByToken[qrToken]
+      if (!idempotencyKey) {
+        idempotencyKey = generateIdempotencyKey()
+        setIdempotencyKeysByToken((prev) => ({ ...prev, [qrToken]: idempotencyKey }))
+      }
+
+      const items = cart.map((c) =>
+        c.kind === 'menu'
+          ? {
+              kind: 'menu' as const,
+              menuId: c.menuId,
+              qty: c.qty,
+              note: c.note,
+              toppings: c.toppings
+                .filter((t) => t.qty > 0)
+                .map((t) => ({ toppingId: t.toppingId, qty: t.qty })),
+            }
+          : {
+              kind: 'topping' as const,
+              toppingId: c.toppingId,
+              qty: c.qty,
+              note: c.note,
+            },
+      )
+
+      try {
+        const res = await apiRequest<CreatePublicOrderResponse>(
+          `/public/m/${encodeURIComponent(qrToken)}/orders`,
+          {
+            method: 'POST',
+            body: {
+              customerName,
+              idempotencyKey,
+              items,
+            },
+          },
+        )
+        writeStoredCart(qrToken, [])
+        setCartsByToken((prev) => ({ ...prev, [qrToken]: [] }))
+        setIdempotencyKeysByToken((prev) => ({
+          ...prev,
+          [qrToken]: generateIdempotencyKey(),
+        }))
+        return { ok: true, bill: res.bill }
+      } catch (err) {
+        if (err instanceof ApiError) {
+          return { ok: false, error: err.message, status: err.status }
+        }
+        return {
+          ok: false,
+          error: 'Gagal terhubung ke server. Periksa koneksi internet Anda lalu coba lagi.',
+        }
+      }
+    },
+    [cartsByToken, idempotencyKeysByToken, namesByToken],
+  )
+
   const value = useMemo<WarungStoreContextValue>(() => {
     const getTableByToken = (qrToken?: string) => {
       if (!qrToken) return undefined
       return tables.find((t) => t.qrToken === qrToken)
     }
 
-    const getCartForTable = (qrToken: string) => cartsByToken[qrToken] ?? []
-    const getCustomerName = (qrToken: string) => namesByToken[qrToken] ?? ''
-
-    const setCustomerName = (qrToken: string, name: string) => {
-      setNamesByToken((prev) => ({ ...prev, [qrToken]: name }))
-    }
-
-    const addToCart = (qrToken: string, item: Omit<CartItem, 'id'>) => {
-      const id = `cart-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
-      setCartsByToken((prev) => ({
-        ...prev,
-        [qrToken]: [...(prev[qrToken] ?? []), { ...item, id }],
-      }))
-    }
-
-    const updateCartItemQty = (qrToken: string, cartItemId: string, nextQty: number) => {
-      setCartsByToken((prev) => {
-        const list = prev[qrToken] ?? []
-        const updated =
-          nextQty <= 0
-            ? list.filter((i) => i.id !== cartItemId)
-            : list.map((i) => (i.id === cartItemId ? { ...i, qty: nextQty } : i))
-        return { ...prev, [qrToken]: updated }
-      })
-    }
-
-    const getBillForTable = (qrToken: string): CustomerBill => {
-      const existing = billsByToken[qrToken]
-      if (existing) return existing
-      const table = getTableByToken(qrToken)
-      return {
-        publicId: `bill-${qrToken}`,
-        tableNumber: table?.number ?? 4,
-        customerName: namesByToken[qrToken] || 'Pelanggan',
-        status: 'open',
-        paidAmount: 0,
-        orders: [],
-      }
-    }
-
-    const submitOrder = (qrToken: string): CustomerOrder | null => {
-      const cart = cartsByToken[qrToken] ?? []
-      const customerName = (namesByToken[qrToken] ?? '').trim()
-      if (cart.length === 0 || !customerName) return null
-
-      const currentBill = getBillForTable(qrToken)
-      const nextOrderNumber = currentBill.orders.length + 1
-      const now = new Date()
-      const hh = String(now.getHours()).padStart(2, '0')
-      const mm = String(now.getMinutes()).padStart(2, '0')
-
-      const newOrder: CustomerOrder = {
-        id: Date.now(),
-        orderNumber: nextOrderNumber,
-        status: 'pending',
-        customerName,
-        createdAtLabel: `${hh}:${mm}`,
-        items: cart.map((c, idx) => ({
-          id: Date.now() + idx,
-          nameSnapshot: c.name,
-          priceSnapshot: c.basePrice,
-          qty: c.qty,
-          note: c.note || undefined,
-          toppings: c.toppings
-            .filter((t) => t.qty > 0)
-            .map((t) => ({
-              nameSnapshot: t.name,
-              priceSnapshot: t.price,
-              qty: t.qty,
-            })),
-          isCancelled: false,
-        })),
-      }
-
-      const nextBill: CustomerBill = {
-        ...currentBill,
-        customerName,
-        status: 'open',
-        orders: [...currentBill.orders, newOrder],
-      }
-
-      setBillsByToken((prev) => ({ ...prev, [qrToken]: nextBill }))
-      setCartsByToken((prev) => ({ ...prev, [qrToken]: [] }))
-      return newOrder
-    }
-
-    const resetBillForNewOrder = (qrToken: string) => {
-      setBillsByToken((prev) => ({
-        ...prev,
-        [qrToken]: {
-          publicId: `bill-${qrToken}-${Date.now()}`,
-          tableNumber: getTableByToken(qrToken)?.number ?? 4,
-          customerName: namesByToken[qrToken] || 'Pelanggan',
-          status: 'open',
-          paidAmount: 0,
-          orders: [],
-        },
-      }))
-    }
-
     return {
-      categories,
-      toppings,
-      menus,
       tables,
       tablesLoading,
       tablesError,
@@ -421,9 +437,7 @@ export function WarungStoreProvider({ children }: { children: React.ReactNode })
       setCustomerName,
       addToCart,
       updateCartItemQty,
-      getBillForTable,
-      submitOrder,
-      resetBillForNewOrder,
+      submitCustomerOrder,
       addTable,
       toggleTableActive,
       regenerateTableToken,
@@ -431,9 +445,6 @@ export function WarungStoreProvider({ children }: { children: React.ReactNode })
       updateSettings,
     }
   }, [
-    categories,
-    toppings,
-    menus,
     tables,
     tablesLoading,
     tablesError,
@@ -443,9 +454,12 @@ export function WarungStoreProvider({ children }: { children: React.ReactNode })
     loginAdmin,
     logoutAdmin,
     refreshAdminData,
-    cartsByToken,
-    namesByToken,
-    billsByToken,
+    getCartForTable,
+    getCustomerName,
+    setCustomerName,
+    addToCart,
+    updateCartItemQty,
+    submitCustomerOrder,
     addTable,
     toggleTableActive,
     regenerateTableToken,
