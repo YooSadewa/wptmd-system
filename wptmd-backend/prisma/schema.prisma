@@ -1,0 +1,244 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  admin
+  seller
+}
+
+enum BillStatus {
+  open
+  closed
+  void
+}
+
+enum OrderStatus {
+  pending
+  accepted
+  delivered
+  rejected
+}
+
+enum PaymentMethod {
+  cash
+  qris_static
+}
+
+enum AuthTokenType {
+  admin_session
+  seller_bearer
+}
+
+model User {
+  id        Int      @id @default(autoincrement())
+  name      String
+  email     String?  @unique
+  password  String?
+  pinHash   String?  @map("pin_hash")
+  role      UserRole
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  payments     Payment[]
+  deviceTokens DeviceToken[]
+  authTokens   AuthToken[]
+
+  @@map("users")
+}
+
+model Table {
+  id        Int      @id @default(autoincrement())
+  number    Int      @unique
+  qrToken   String   @unique @map("qr_token")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  bills Bill[]
+
+  @@map("tables")
+}
+
+model Category {
+  id        Int      @id @default(autoincrement())
+  name      String
+  sortOrder Int      @default(0) @map("sort_order")
+  isHidden  Boolean  @default(false) @map("is_hidden")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  menus Menu[]
+
+  @@map("categories")
+}
+
+model Menu {
+  id          Int      @id @default(autoincrement())
+  categoryId  Int      @map("category_id")
+  name        String
+  price       Int
+  photoPath   String?  @map("photo_path")
+  isAvailable Boolean  @default(true) @map("is_available")
+  isHidden    Boolean  @default(false) @map("is_hidden")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  category     Category      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  menuToppings MenuTopping[]
+  orderItems   OrderItem[]
+
+  @@map("menus")
+}
+
+model Topping {
+  id          Int      @id @default(autoincrement())
+  name        String
+  price       Int
+  isAvailable Boolean  @default(true) @map("is_available")
+  isHidden    Boolean  @default(false) @map("is_hidden")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  menuToppings MenuTopping[]
+  orderItems   OrderItem[]
+
+  @@map("toppings")
+}
+
+model MenuTopping {
+  id        Int      @id @default(autoincrement())
+  menuId    Int      @map("menu_id")
+  toppingId Int      @map("topping_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  menu    Menu    @relation(fields: [menuId], references: [id], onDelete: Cascade)
+  topping Topping @relation(fields: [toppingId], references: [id], onDelete: Cascade)
+
+  @@unique([menuId, toppingId])
+  @@map("menu_topping")
+}
+
+model Bill {
+  id              Int        @id @default(autoincrement())
+  publicId        String     @unique @default(uuid()) @map("public_id") @db.Uuid
+  tableId         Int        @map("table_id")
+  deviceTokenHash String     @map("device_token_hash")
+  customerName    String     @map("customer_name")
+  status          BillStatus @default(open)
+  closedAt        DateTime?  @map("closed_at")
+  createdAt       DateTime   @default(now()) @map("created_at")
+  updatedAt       DateTime   @updatedAt @map("updated_at")
+
+  table    Table     @relation(fields: [tableId], references: [id], onDelete: Restrict)
+  orders   Order[]
+  payments Payment[]
+
+  @@index([tableId, deviceTokenHash, status])
+  @@map("bills")
+}
+
+model Order {
+  id             Int         @id @default(autoincrement())
+  billId         Int         @map("bill_id")
+  status         OrderStatus @default(pending)
+  note           String?
+  idempotencyKey String      @unique @map("idempotency_key")
+  acceptedAt     DateTime?   @map("accepted_at")
+  deliveredAt    DateTime?   @map("delivered_at")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  updatedAt      DateTime    @updatedAt @map("updated_at")
+
+  bill  Bill        @relation(fields: [billId], references: [id], onDelete: Restrict)
+  items OrderItem[]
+
+  @@index([billId, status])
+  @@map("orders")
+}
+
+model OrderItem {
+  id            Int       @id @default(autoincrement())
+  orderId       Int       @map("order_id")
+  parentItemId  Int?      @map("parent_item_id")
+  menuId        Int?      @map("menu_id")
+  toppingId     Int?      @map("topping_id")
+  nameSnapshot  String    @map("name_snapshot")
+  priceSnapshot Int       @map("price_snapshot")
+  qty           Int
+  note          String?
+  cancelledAt   DateTime? @map("cancelled_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  order      Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  parentItem OrderItem?  @relation("OrderItemHierarchy", fields: [parentItemId], references: [id], onDelete: Cascade)
+  childItems OrderItem[] @relation("OrderItemHierarchy")
+  menu       Menu?       @relation(fields: [menuId], references: [id], onDelete: SetNull)
+  topping    Topping?    @relation(fields: [toppingId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@index([parentItemId])
+  @@map("order_items")
+}
+
+model Payment {
+  id         Int           @id @default(autoincrement())
+  billId     Int           @map("bill_id")
+  method     PaymentMethod
+  amount     Int
+  recordedBy Int           @map("recorded_by")
+  paidAt     DateTime      @default(now()) @map("paid_at")
+  createdAt  DateTime      @default(now()) @map("created_at")
+  updatedAt  DateTime      @updatedAt @map("updated_at")
+
+  bill     Bill @relation(fields: [billId], references: [id], onDelete: Restrict)
+  recorder User @relation(fields: [recordedBy], references: [id], onDelete: Restrict)
+
+  @@index([billId])
+  @@index([paidAt])
+  @@map("payments")
+}
+
+model DeviceToken {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  fcmToken  String   @unique @map("fcm_token")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("device_tokens")
+}
+
+model Setting {
+  id        Int      @id @default(autoincrement())
+  key       String   @unique
+  value     String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("settings")
+}
+
+model AuthToken {
+  id        Int           @id @default(autoincrement())
+  userId    Int           @map("user_id")
+  tokenHash String        @unique @map("token_hash")
+  tokenType AuthTokenType @map("token_type")
+  expiresAt DateTime      @map("expires_at")
+  revokedAt DateTime?     @map("revoked_at")
+  createdAt DateTime      @default(now()) @map("created_at")
+  updatedAt DateTime      @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, tokenType])
+  @@map("auth_tokens")
+}

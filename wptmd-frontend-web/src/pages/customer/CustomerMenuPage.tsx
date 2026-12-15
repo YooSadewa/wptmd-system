@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { CartContent } from '../../components/CartContent'
 import { CustomerHeader } from '../../components/CustomerHeader'
@@ -6,18 +6,39 @@ import { FoodImage } from '../../components/FoodImage'
 import { ItemDetailModal } from '../../components/ItemDetailModal'
 import { useWarungStore } from '../../context/WarungStoreContext'
 import { getCartItemUnitTotal } from '../../utils/billing'
-import type { MenuItem } from '../../types/warung'
+import type { Category, MenuItem, TableRecord, Topping, WarungSettings } from '../../types/warung'
+import { apiRequest, resolveApiUrl } from '../../utils/api'
 import { formatRupiah } from '../../utils/format'
+
+interface PublicMenuResponse {
+  table: TableRecord
+  warung: WarungSettings
+  categories: Array<{ id: number; name: string; sortOrder: number }>
+  menus: Array<{
+    id: number
+    categoryId: number
+    name: string
+    price: number
+    photoPath: string | null
+    isAvailable: boolean
+    allowedToppingIds: number[]
+  }>
+  toppings: Array<{
+    id: number
+    name: string
+    price: number
+    isAvailable: boolean
+  }>
+}
 
 export function CustomerMenuPage() {
   const { qrToken = 'MDW-M04-9X1Q' } = useParams()
   const navigate = useNavigate()
   const {
-    categories,
-    menus,
-    toppings,
-    settings,
-    getTableByToken,
+    categories: fallbackCategories,
+    menus: fallbackMenus,
+    toppings: fallbackToppings,
+    settings: fallbackSettings,
     getCartForTable,
     getCustomerName,
     setCustomerName,
@@ -27,7 +48,78 @@ export function CustomerMenuPage() {
     submitOrder,
   } = useWarungStore()
 
-  const table = getTableByToken(qrToken)
+  const [loadedState, setLoadedState] = useState<{
+    token: string
+    data: PublicMenuResponse | null
+  } | null>(null)
+
+  useEffect(() => {
+    let active = true
+    apiRequest<PublicMenuResponse>(`/public/m/${encodeURIComponent(qrToken)}`)
+      .then((res) => {
+        if (!active) return
+        setLoadedState({ token: qrToken, data: res })
+      })
+      .catch(() => {
+        if (!active) return
+        setLoadedState({ token: qrToken, data: null })
+      })
+    return () => {
+      active = false
+    }
+  }, [qrToken])
+
+  const tableLoading = loadedState?.token !== qrToken
+  const publicData = loadedState?.token === qrToken ? loadedState.data : null
+
+  const table = publicData?.table
+  const warungSettings = publicData?.warung ?? fallbackSettings
+
+  const categories: Category[] = useMemo(() => {
+    if (!publicData) return fallbackCategories
+    return publicData.categories.map((c) => ({
+      id: c.id,
+      name: c.name,
+      slug: c.name.trim().toLowerCase(),
+      sortOrder: c.sortOrder,
+      isHidden: false,
+    }))
+  }, [publicData, fallbackCategories])
+
+  const toppings: Topping[] = useMemo(() => {
+    if (!publicData) return fallbackToppings
+    const fallbackByName = new Map(fallbackToppings.map((t) => [t.name, t]))
+    return publicData.toppings.map((t) => ({
+      id: t.id,
+      name: t.name,
+      description: fallbackByName.get(t.name)?.description ?? '',
+      price: t.price,
+      isAvailable: t.isAvailable,
+      isHidden: false,
+    }))
+  }, [publicData, fallbackToppings])
+
+  const menus: MenuItem[] = useMemo(() => {
+    if (!publicData) return fallbackMenus
+    const categorySlugById = new Map(categories.map((c) => [c.id, c.slug]))
+    const fallbackByName = new Map(fallbackMenus.map((m) => [m.name, m]))
+    return publicData.menus.map((m) => {
+      const fb = fallbackByName.get(m.name)
+      return {
+        id: m.id,
+        categoryId: m.categoryId,
+        categorySlug: categorySlugById.get(m.categoryId) ?? 'makanan',
+        name: m.name,
+        description: fb?.description ?? '',
+        price: m.price,
+        photoUrl: m.photoPath ? resolveApiUrl(m.photoPath) : fb?.photoUrl,
+        isAvailable: m.isAvailable,
+        isHidden: false,
+        allowedToppingIds: m.allowedToppingIds,
+      }
+    })
+  }, [publicData, categories, fallbackMenus])
+
   const [selectedCategory, setSelectedCategory] = useState<string>('makanan')
   const [detailMenu, setDetailMenu] = useState<MenuItem | null>(null)
   const [isMobileCartOpen, setIsMobileCartOpen] = useState(false)
@@ -56,6 +148,14 @@ export function CustomerMenuPage() {
     (sum, item) => sum + getCartItemUnitTotal(item) * item.qty,
     0,
   )
+
+  if (tableLoading) {
+    return (
+      <div className="min-h-screen bg-surface flex items-center justify-center p-page-margin">
+        <p className="font-body text-body-md text-on-surface-muted">Memuat menu meja...</p>
+      </div>
+    )
+  }
 
   if (!table || !table.isActive) {
     return (
@@ -127,7 +227,7 @@ export function CustomerMenuPage() {
   return (
     <div className="min-h-screen bg-surface flex flex-col">
       <CustomerHeader
-        warungName={settings.warungName}
+        warungName={warungSettings.warungName}
         tableNumber={table.number}
         billLink={`/m/${qrToken}/bill`}
         hasActiveBill={bill.orders.length > 0}

@@ -1,22 +1,33 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Navigate, useNavigate } from 'react-router-dom'
 import { useWarungStore } from '../../context/WarungStoreContext'
 
 export function AdminLoginPage() {
-  const [email, setEmail] = useState('admin@makdewa.id')
-  const [password, setPassword] = useState('makdewa123')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
   const [error, setError] = useState('')
-  const { settings, loginAdmin } = useWarungStore()
+  const [submitting, setSubmitting] = useState(false)
+  const { settings, isAdminLoggedIn, isAdminChecking, loginAdmin } = useWarungStore()
   const navigate = useNavigate()
 
-  const handleSubmit = (e: React.FormEvent) => {
+  if (!isAdminChecking && isAdminLoggedIn) {
+    return <Navigate to="/admin/tables" replace />
+  }
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!email.trim() || !password.trim()) {
       setError('Email dan kata sandi wajib diisi.')
       return
     }
     setError('')
-    loginAdmin()
+    setSubmitting(true)
+    const res = await loginAdmin(email, password)
+    setSubmitting(false)
+    if (!res.ok) {
+      setError(res.error ?? 'Email atau kata sandi salah.')
+      return
+    }
     navigate('/admin/tables')
   }
 
@@ -33,7 +44,7 @@ export function AdminLoginPage() {
           <p className="font-body text-body-md text-on-surface-muted">{settings.warungName}</p>
         </header>
 
-        <form onSubmit={handleSubmit} className="flex flex-col gap-gutter-md">
+        <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col gap-gutter-md">
           <label className="flex flex-col gap-gutter-xs">
             <span className="font-label text-label-lg text-on-surface">Email</span>
             <input
@@ -41,6 +52,7 @@ export function AdminLoginPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="admin@makdewa.id"
+              autoComplete="email"
               className="min-h-touch-min w-full px-gutter-md bg-surface text-on-surface border border-outline rounded-sm font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
             />
           </label>
@@ -52,6 +64,7 @@ export function AdminLoginPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Masukkan kata sandi"
+              autoComplete="current-password"
               className="min-h-touch-min w-full px-gutter-md bg-surface text-on-surface border border-outline rounded-sm font-body text-body-md focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
             />
           </label>
@@ -60,9 +73,10 @@ export function AdminLoginPage() {
 
           <button
             type="submit"
-            className="w-full min-h-touch-min px-gutter-lg bg-primary text-on-primary rounded-md font-label text-label-lg inline-flex items-center justify-center hover:opacity-95 active:scale-[0.99] cursor-pointer"
+            disabled={submitting}
+            className="w-full min-h-touch-min px-gutter-lg bg-primary text-on-primary rounded-md font-label text-label-lg inline-flex items-center justify-center hover:opacity-95 active:scale-[0.99] disabled:opacity-60 cursor-pointer"
           >
-            Masuk
+            {submitting ? 'Memproses...' : 'Masuk'}
           </button>
         </form>
       </main>

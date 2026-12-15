@@ -4,6 +4,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { CustomerHeader } from '../../components/CustomerHeader'
 import { useWarungStore } from '../../context/WarungStoreContext'
 import { getBillTotal, getOrderSubtotal } from '../../utils/billing'
+import { resolveApiUrl } from '../../utils/api'
 import { formatRupiah } from '../../utils/format'
 
 type BillViewTab = 'status' | 'bill'
@@ -38,9 +39,9 @@ export function CustomerBillPage() {
   const remaining = totalBill - bill.paidAmount
 
   const handleSaveQris = () => {
-    if (settings.qrisImageDataUrl) {
+    if (settings.qrisImageUrl) {
       const link = document.createElement('a')
-      link.href = settings.qrisImageDataUrl
+      link.href = resolveApiUrl(settings.qrisImageUrl)
       link.download = 'QRIS-Warung-Mak-Dewa.png'
       link.click()
       return
@@ -423,9 +424,9 @@ export function CustomerBillPage() {
               aria-label="Kode QRIS Warung Mak Dewa"
               className="w-56 rounded-md bg-surface border-2 border-dashed border-outline flex flex-col items-center justify-center gap-gutter-xs p-gutter-md"
             >
-              {settings.qrisImageDataUrl ? (
+              {settings.qrisImageUrl ? (
                 <img
-                  src={settings.qrisImageDataUrl}
+                  src={resolveApiUrl(settings.qrisImageUrl)}
                   alt="QRIS Warung Mak Dewa"
                   className="w-40 h-40 object-contain rounded-sm"
                 />

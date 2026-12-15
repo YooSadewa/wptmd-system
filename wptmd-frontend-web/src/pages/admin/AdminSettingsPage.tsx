@@ -1,43 +1,73 @@
 import { QRCodeSVG } from 'qrcode.react'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AdminLayout } from '../../components/admin/AdminLayout'
 import { useWarungStore } from '../../context/WarungStoreContext'
+import { resolveApiUrl } from '../../utils/api'
 
 export function AdminSettingsPage() {
   const { settings, updateSettings } = useWarungStore()
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const [previewQris, setPreviewQris] = useState<string | undefined>(settings.qrisImageDataUrl)
-  const [qrisMessage, setQrisMessage] = useState('')
+
+  const [selectedFile, setSelectedFile] = useState<File | null>(null)
+  const [previewObjectUrl, setPreviewObjectUrl] = useState<string | null>(null)
+  const [draftMerchantName, setDraftMerchantName] = useState<string | null>(null)
+  const [draftNmid, setDraftNmid] = useState<string | null>(null)
+  const [qrisMessage, setQrisMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+  const [savingQris, setSavingQris] = useState(false)
+
+  const merchantName = draftMerchantName ?? settings.qrisMerchantName
+  const nmid = draftNmid ?? settings.qrisNmid
+  const previewQris = previewObjectUrl ?? settings.qrisImageUrl ?? null
 
   const [oldPin, setOldPin] = useState('')
   const [newPin, setNewPin] = useState('')
   const [confirmPin, setConfirmPin] = useState('')
   const [pinMessage, setPinMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+  const [savingPin, setSavingPin] = useState(false)
+
+  useEffect(() => {
+    return () => {
+      if (previewObjectUrl) {
+        URL.revokeObjectURL(previewObjectUrl)
+      }
+    }
+  }, [previewObjectUrl])
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setPreviewQris(reader.result)
-        setQrisMessage('Pratinjau gambar diperbarui. Klik Simpan QRIS untuk menerapkan.')
-      }
-    }
-    reader.readAsDataURL(file)
+    setSelectedFile(file)
+    const objectUrl = URL.createObjectURL(file)
+    setPreviewObjectUrl(objectUrl)
+    setQrisMessage({
+      type: 'ok',
+      text: 'Pratinjau gambar diperbarui. Klik Simpan QRIS untuk menerapkan.',
+    })
   }
 
-  const handleSaveQris = () => {
-    updateSettings({ qrisImageDataUrl: previewQris })
-    setQrisMessage('Gambar QRIS berhasil disimpan.')
-  }
-
-  const handleSavePin = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (oldPin !== settings.sellerPinMasked) {
-      setPinMessage({ type: 'err', text: 'PIN lama tidak sesuai.' })
+  const handleSaveQris = async () => {
+    setSavingQris(true)
+    setQrisMessage(null)
+    const res = await updateSettings({
+      qrisMerchantName: merchantName,
+      qrisNmid: nmid,
+      qrisFile: selectedFile,
+    })
+    setSavingQris(false)
+    if (!res.ok) {
+      setQrisMessage({ type: 'err', text: res.error ?? 'Gagal menyimpan QRIS.' })
       return
     }
+    setSelectedFile(null)
+    setPreviewObjectUrl(null)
+    setDraftMerchantName(null)
+    setDraftNmid(null)
+    if (fileInputRef.current) fileInputRef.current.value = ''
+    setQrisMessage({ type: 'ok', text: 'Pengaturan QRIS berhasil disimpan.' })
+  }
+
+  const handleSavePin = async (e: React.FormEvent) => {
+    e.preventDefault()
     if (!/^\d{4}$/.test(newPin)) {
       setPinMessage({ type: 'err', text: 'PIN baru harus tepat 4 angka.' })
       return
@@ -46,12 +76,33 @@ export function AdminSettingsPage() {
       setPinMessage({ type: 'err', text: 'Konfirmasi PIN baru tidak sama.' })
       return
     }
-    updateSettings({ sellerPinMasked: newPin })
+
+    setSavingPin(true)
+    setPinMessage(null)
+    const res = await updateSettings({
+      oldPin,
+      newPin,
+      confirmPin,
+    })
+    setSavingPin(false)
+
+    if (!res.ok) {
+      setPinMessage({ type: 'err', text: res.error ?? 'Gagal memperbarui PIN.' })
+      return
+    }
+
     setOldPin('')
     setNewPin('')
     setConfirmPin('')
     setPinMessage({ type: 'ok', text: 'PIN penjual berhasil diperbarui.' })
   }
+
+  const resolvedPreviewSrc =
+    previewQris && previewQris.startsWith('blob:')
+      ? previewQris
+      : previewQris
+        ? resolveApiUrl(previewQris)
+        : null
 
   return (
     <AdminLayout pageTitle="Pengaturan">
@@ -73,34 +124,54 @@ export function AdminSettingsPage() {
           </div>
 
           <div className="w-48 h-48 mx-auto rounded-md bg-surface border-2 border-dashed border-outline flex flex-col items-center justify-center gap-gutter-xs p-gutter-md text-center">
-            {previewQris ? (
+            {resolvedPreviewSrc ? (
               <img
-                src={previewQris}
+                src={resolvedPreviewSrc}
                 alt="Preview QRIS"
                 className="w-full h-full object-contain rounded-sm"
               />
             ) : (
               <>
                 <QRCodeSVG
-                  value={`00020101021126570011ID.CO.QRIS.WWW011893600000${settings.qrisNmid}`}
+                  value={`00020101021126570011ID.CO.QRIS.WWW011893600000${nmid}`}
                   size={100}
                   bgColor="#FBF7F0"
                   fgColor="#2B211C"
                 />
-                <span className="font-label text-label-lg text-on-surface">
-                  {settings.qrisMerchantName}
-                </span>
+                <span className="font-label text-label-lg text-on-surface">{merchantName}</span>
                 <span className="font-label text-label-md text-on-surface-muted">
-                  NMID: {settings.qrisNmid}
+                  NMID: {nmid}
                 </span>
               </>
             )}
           </div>
 
+          <div className="flex flex-col gap-gutter-sm">
+            <label className="flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-lg text-on-surface">Nama Merchant QRIS</span>
+              <input
+                type="text"
+                value={merchantName}
+                onChange={(e) => setDraftMerchantName(e.target.value)}
+                className="min-h-touch-min w-full px-gutter-md bg-surface text-on-surface border border-outline rounded-sm font-body text-body-md"
+              />
+            </label>
+
+            <label className="flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-lg text-on-surface">NMID</span>
+              <input
+                type="text"
+                value={nmid}
+                onChange={(e) => setDraftNmid(e.target.value)}
+                className="min-h-touch-min w-full px-gutter-md bg-surface text-on-surface border border-outline rounded-sm font-body text-body-md"
+              />
+            </label>
+          </div>
+
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/*"
+            accept="image/png,image/jpeg,image/webp"
             onChange={handleFileChange}
             className="hidden"
           />
@@ -118,13 +189,20 @@ export function AdminSettingsPage() {
             </button>
             <button
               type="button"
-              onClick={handleSaveQris}
-              className="w-full min-h-touch-min px-gutter-md bg-primary text-on-primary rounded-md font-label text-label-lg inline-flex items-center justify-center hover:opacity-95 cursor-pointer"
+              disabled={savingQris}
+              onClick={() => void handleSaveQris()}
+              className="w-full min-h-touch-min px-gutter-md bg-primary text-on-primary rounded-md font-label text-label-lg inline-flex items-center justify-center hover:opacity-95 disabled:opacity-60 cursor-pointer"
             >
-              Simpan QRIS
+              {savingQris ? 'Menyimpan...' : 'Simpan QRIS'}
             </button>
             {qrisMessage ? (
-              <p className="font-label text-label-md text-success text-center">{qrisMessage}</p>
+              <p
+                className={`font-label text-label-md text-center ${
+                  qrisMessage.type === 'ok' ? 'text-success' : 'text-primary'
+                }`}
+              >
+                {qrisMessage.text}
+              </p>
             ) : null}
           </div>
         </section>
@@ -138,7 +216,7 @@ export function AdminSettingsPage() {
             </p>
           </div>
 
-          <form onSubmit={handleSavePin} className="flex flex-col gap-gutter-md">
+          <form onSubmit={(e) => void handleSavePin(e)} className="flex flex-col gap-gutter-md">
             <label className="flex flex-col gap-gutter-xs">
               <span className="font-label text-label-lg text-on-surface">PIN Lama</span>
               <input
@@ -190,9 +268,10 @@ export function AdminSettingsPage() {
 
             <button
               type="submit"
-              className="w-full min-h-touch-min px-gutter-md bg-primary text-on-primary rounded-md font-label text-label-lg inline-flex items-center justify-center hover:opacity-95 cursor-pointer"
+              disabled={savingPin}
+              className="w-full min-h-touch-min px-gutter-md bg-primary text-on-primary rounded-md font-label text-label-lg inline-flex items-center justify-center hover:opacity-95 disabled:opacity-60 cursor-pointer"
             >
-              Simpan PIN
+              {savingPin ? 'Menyimpan...' : 'Simpan PIN'}
             </button>
           </form>
         </section>

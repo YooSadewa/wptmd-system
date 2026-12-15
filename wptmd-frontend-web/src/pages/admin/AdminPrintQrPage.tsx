@@ -3,7 +3,7 @@ import { AdminLayout } from '../../components/admin/AdminLayout'
 import { useWarungStore } from '../../context/WarungStoreContext'
 
 export function AdminPrintQrPage() {
-  const { tables } = useWarungStore()
+  const { tables, settings } = useWarungStore()
 
   return (
     <AdminLayout pageTitle="Cetak QR">
@@ -11,7 +11,7 @@ export function AdminPrintQrPage() {
         <div className="min-w-0">
           <h1 className="font-headline text-headline-lg text-on-surface">Cetak QR Meja</h1>
           <p className="font-body text-body-md text-on-surface-muted">
-            Tata letak kertas A4 siap cetak untuk semua meja.
+            Tata letak kertas A4 siap cetak untuk semua meja aktif.
           </p>
         </div>
         <button
@@ -35,11 +35,11 @@ export function AdminPrintQrPage() {
             <article
               key={table.id}
               className={`border-2 border-dashed border-outline rounded-md p-gutter-md flex flex-col items-center text-center gap-gutter-sm break-inside-avoid ${
-                table.number === 4 ? 'bg-accent-container/30' : ''
+                !table.isActive ? 'opacity-60' : ''
               }`}
             >
               <span className="font-label text-label-md text-on-surface-muted">
-                Warung Mak Dewa
+                {settings.warungName}
               </span>
               <div className="p-2 bg-surface-card rounded-sm">
                 <QRCodeSVG
@@ -55,6 +55,7 @@ export function AdminPrintQrPage() {
               <p className="font-title text-title-md text-on-surface">Scan untuk pesan</p>
               <span className="font-label text-label-md text-on-surface-muted tabular-nums">
                 {table.qrToken}
+                {!table.isActive ? ' (Nonaktif)' : ''}
               </span>
             </article>
           ))}

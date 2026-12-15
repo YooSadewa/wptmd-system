@@ -85,12 +85,20 @@ export interface TableRecord {
   number: number
   qrToken: string
   isActive: boolean
+  billCount?: number
 }
 
 export interface WarungSettings {
   warungName: string
   qrisMerchantName: string
   qrisNmid: string
-  qrisImageDataUrl?: string
-  sellerPinMasked: string
+  qrisImageUrl?: string | null
+  hasSellerPin?: boolean
+}
+
+export interface AdminUser {
+  id: number
+  name: string
+  email: string
+  role: 'admin' | 'seller'
 }

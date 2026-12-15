@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, NavLink, useNavigate } from 'react-router-dom'
+import { Link, Navigate, NavLink, useNavigate } from 'react-router-dom'
 import { useWarungStore } from '../../context/WarungStoreContext'
 
 interface AdminLayoutProps {
@@ -9,11 +9,23 @@ interface AdminLayoutProps {
 
 export function AdminLayout({ pageTitle, children }: AdminLayoutProps) {
   const [drawerOpen, setDrawerOpen] = useState(false)
-  const { logoutAdmin } = useWarungStore()
+  const { isAdminLoggedIn, isAdminChecking, logoutAdmin } = useWarungStore()
   const navigate = useNavigate()
 
-  const handleLogout = () => {
-    logoutAdmin()
+  if (isAdminChecking) {
+    return (
+      <div className="min-h-screen w-full bg-surface flex items-center justify-center p-gutter-md">
+        <p className="font-body text-body-md text-on-surface-muted">Memeriksa sesi admin...</p>
+      </div>
+    )
+  }
+
+  if (!isAdminLoggedIn) {
+    return <Navigate to="/admin/login" replace />
+  }
+
+  const handleLogout = async () => {
+    await logoutAdmin()
     navigate('/admin/login')
   }
 
@@ -98,7 +110,7 @@ export function AdminLayout({ pageTitle, children }: AdminLayoutProps) {
             </div>
             <button
               type="button"
-              onClick={handleLogout}
+              onClick={() => void handleLogout()}
               className="min-h-touch-min px-gutter-md rounded-sm text-on-surface-muted hover:bg-surface font-label text-label-lg inline-flex items-center gap-gutter-sm cursor-pointer"
             >
               <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
@@ -144,7 +156,7 @@ export function AdminLayout({ pageTitle, children }: AdminLayoutProps) {
 
         <button
           type="button"
-          onClick={handleLogout}
+          onClick={() => void handleLogout()}
           className="min-h-touch-min px-gutter-md rounded-sm text-on-surface-muted hover:bg-surface font-label text-label-lg inline-flex items-center gap-gutter-sm cursor-pointer"
         >
           <span className="material-symbols-outlined text-[20px]" aria-hidden="true">

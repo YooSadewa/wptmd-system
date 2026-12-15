@@ -1,13 +1,20 @@
-import React, { createContext, useContext, useMemo, useState } from 'react'
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react'
 import {
   INITIAL_CATEGORIES,
   INITIAL_CUSTOMER_BILL,
   INITIAL_MENUS,
   INITIAL_SETTINGS,
-  INITIAL_TABLES,
   INITIAL_TOPPINGS,
 } from '../data/mockData'
 import type {
+  AdminUser,
   CartItem,
   Category,
   CustomerBill,
@@ -17,17 +24,38 @@ import type {
   Topping,
   WarungSettings,
 } from '../types/warung'
-import { generateRandomQrToken } from '../utils/format'
+import { ApiError, apiRequest } from '../utils/api'
+
+interface ActionResult {
+  ok: boolean
+  error?: string
+}
+
+interface SettingsUpdatePayload {
+  warungName?: string
+  qrisMerchantName?: string
+  qrisNmid?: string
+  qrisFile?: File | null
+  removeQrisImage?: boolean
+  oldPin?: string
+  newPin?: string
+  confirmPin?: string
+}
 
 interface WarungStoreContextValue {
   categories: Category[]
   toppings: Topping[]
   menus: MenuItem[]
   tables: TableRecord[]
+  tablesLoading: boolean
+  tablesError: string | null
   settings: WarungSettings
+  adminUser: AdminUser | null
   isAdminLoggedIn: boolean
-  loginAdmin: () => void
-  logoutAdmin: () => void
+  isAdminChecking: boolean
+  loginAdmin: (email: string, password: string) => Promise<ActionResult>
+  logoutAdmin: () => Promise<void>
+  refreshAdminData: () => Promise<void>
   getTableByToken: (qrToken?: string) => TableRecord | undefined
   getCartForTable: (qrToken: string) => CartItem[]
   getCustomerName: (qrToken: string) => string
@@ -37,10 +65,11 @@ interface WarungStoreContextValue {
   getBillForTable: (qrToken: string) => CustomerBill
   submitOrder: (qrToken: string) => CustomerOrder | null
   resetBillForNewOrder: (qrToken: string) => void
-  addTable: (tableNumber: number) => { ok: boolean; error?: string }
-  toggleTableActive: (tableId: number) => void
-  regenerateTableToken: (tableId: number) => void
-  updateSettings: (next: Partial<WarungSettings>) => void
+  addTable: (tableNumber: number) => Promise<ActionResult>
+  toggleTableActive: (tableId: number, nextActive: boolean) => Promise<ActionResult>
+  regenerateTableToken: (tableId: number) => Promise<ActionResult>
+  deleteTable: (tableId: number) => Promise<ActionResult>
+  updateSettings: (payload: SettingsUpdatePayload) => Promise<ActionResult>
 }
 
 const WarungStoreContext = createContext<WarungStoreContextValue | null>(null)
@@ -70,13 +99,24 @@ const INITIAL_CART_MEJA4: CartItem[] = [
   },
 ]
 
+function extractErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof ApiError) return err.message
+  if (err instanceof Error && err.message) return err.message
+  return fallback
+}
+
 export function WarungStoreProvider({ children }: { children: React.ReactNode }) {
   const [categories] = useState<Category[]>(INITIAL_CATEGORIES)
   const [toppings] = useState<Topping[]>(INITIAL_TOPPINGS)
   const [menus] = useState<MenuItem[]>(INITIAL_MENUS)
-  const [tables, setTables] = useState<TableRecord[]>(INITIAL_TABLES)
+
+  const [tables, setTables] = useState<TableRecord[]>([])
+  const [tablesLoading, setTablesLoading] = useState(false)
+  const [tablesError, setTablesError] = useState<string | null>(null)
+
   const [settings, setSettings] = useState<WarungSettings>(INITIAL_SETTINGS)
-  const [isAdminLoggedIn, setIsAdminLoggedIn] = useState(false)
+  const [adminUser, setAdminUser] = useState<AdminUser | null>(null)
+  const [isAdminChecking, setIsAdminChecking] = useState(true)
 
   const [cartsByToken, setCartsByToken] = useState<Record<string, CartItem[]>>({
     'MDW-M04-9X1Q': INITIAL_CART_MEJA4,
@@ -87,6 +127,173 @@ export function WarungStoreProvider({ children }: { children: React.ReactNode })
   const [billsByToken, setBillsByToken] = useState<Record<string, CustomerBill>>({
     'MDW-M04-9X1Q': INITIAL_CUSTOMER_BILL,
   })
+
+  const refreshAdminData = useCallback(async () => {
+    setTablesLoading(true)
+    setTablesError(null)
+    try {
+      const [tablesRes, settingsRes] = await Promise.all([
+        apiRequest<{ tables: TableRecord[] }>('/admin/tables'),
+        apiRequest<WarungSettings>('/admin/settings'),
+      ])
+      setTables(tablesRes.tables)
+      setSettings(settingsRes)
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setAdminUser(null)
+        setTables([])
+      } else {
+        setTablesError(extractErrorMessage(err, 'Gagal memuat data admin.'))
+      }
+    } finally {
+      setTablesLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    const checkSession = async () => {
+      try {
+        const res = await apiRequest<{ user: AdminUser }>('/admin/me')
+        if (!active) return
+        setAdminUser(res.user)
+        await refreshAdminData()
+      } catch {
+        if (!active) return
+        setAdminUser(null)
+      } finally {
+        if (active) setIsAdminChecking(false)
+      }
+    }
+    void checkSession()
+    return () => {
+      active = false
+    }
+  }, [refreshAdminData])
+
+  const loginAdmin = useCallback(
+    async (email: string, password: string): Promise<ActionResult> => {
+      try {
+        const res = await apiRequest<{ user: AdminUser }>('/admin/login', {
+          method: 'POST',
+          body: { email, password },
+        })
+        setAdminUser(res.user)
+        await refreshAdminData()
+        return { ok: true }
+      } catch (err) {
+        return {
+          ok: false,
+          error: extractErrorMessage(err, 'Gagal masuk ke sistem.'),
+        }
+      }
+    },
+    [refreshAdminData],
+  )
+
+  const logoutAdmin = useCallback(async () => {
+    try {
+      await apiRequest<{ ok: boolean }>('/admin/logout', { method: 'POST' })
+    } finally {
+      setAdminUser(null)
+      setTables([])
+    }
+  }, [])
+
+  const addTable = useCallback(async (tableNumber: number): Promise<ActionResult> => {
+    if (!Number.isInteger(tableNumber) || tableNumber <= 0) {
+      return { ok: false, error: 'Nomor meja harus berupa angka positif.' }
+    }
+    try {
+      const res = await apiRequest<{ table: TableRecord }>('/admin/tables', {
+        method: 'POST',
+        body: { number: tableNumber },
+      })
+      setTables((prev) => [...prev, res.table].sort((a, b) => a.number - b.number))
+      return { ok: true }
+    } catch (err) {
+      return { ok: false, error: extractErrorMessage(err, 'Gagal menambahkan meja.') }
+    }
+  }, [])
+
+  const toggleTableActive = useCallback(
+    async (tableId: number, nextActive: boolean): Promise<ActionResult> => {
+      try {
+        const res = await apiRequest<{ table: TableRecord }>(`/admin/tables/${tableId}`, {
+          method: 'PATCH',
+          body: { isActive: nextActive },
+        })
+        setTables((prev) => prev.map((t) => (t.id === tableId ? res.table : t)))
+        return { ok: true }
+      } catch (err) {
+        return { ok: false, error: extractErrorMessage(err, 'Gagal mengubah status meja.') }
+      }
+    },
+    [],
+  )
+
+  const regenerateTableToken = useCallback(async (tableId: number): Promise<ActionResult> => {
+    try {
+      const res = await apiRequest<{ table: TableRecord }>(`/admin/tables/${tableId}`, {
+        method: 'PATCH',
+        body: { regenerateToken: true },
+      })
+      setTables((prev) => prev.map((t) => (t.id === tableId ? res.table : t)))
+      return { ok: true }
+    } catch (err) {
+      return { ok: false, error: extractErrorMessage(err, 'Gagal membuat ulang token QR.') }
+    }
+  }, [])
+
+  const deleteTable = useCallback(async (tableId: number): Promise<ActionResult> => {
+    try {
+      await apiRequest<{ ok: boolean }>(`/admin/tables/${tableId}`, {
+        method: 'DELETE',
+      })
+      setTables((prev) => prev.filter((t) => t.id !== tableId))
+      return { ok: true }
+    } catch (err) {
+      return { ok: false, error: extractErrorMessage(err, 'Gagal menghapus meja.') }
+    }
+  }, [])
+
+  const updateSettings = useCallback(
+    async (payload: SettingsUpdatePayload): Promise<ActionResult> => {
+      try {
+        let body: unknown
+        if (payload.qrisFile) {
+          const formData = new FormData()
+          formData.append('qrisImage', payload.qrisFile)
+          if (payload.warungName !== undefined) formData.append('warungName', payload.warungName)
+          if (payload.qrisMerchantName !== undefined) {
+            formData.append('qrisMerchantName', payload.qrisMerchantName)
+          }
+          if (payload.qrisNmid !== undefined) formData.append('qrisNmid', payload.qrisNmid)
+          body = formData
+        } else {
+          body = {
+            warungName: payload.warungName,
+            qrisMerchantName: payload.qrisMerchantName,
+            qrisNmid: payload.qrisNmid,
+            removeQrisImage: payload.removeQrisImage,
+            oldPin: payload.oldPin,
+            newPin: payload.newPin,
+            confirmPin: payload.confirmPin,
+          }
+        }
+
+        const updated = await apiRequest<WarungSettings>('/admin/settings', {
+          method: 'PUT',
+          body,
+        })
+        setSettings(updated)
+        return { ok: true }
+      } catch (err) {
+        return { ok: false, error: extractErrorMessage(err, 'Gagal menyimpan pengaturan.') }
+      }
+    },
+    [],
+  )
 
   const value = useMemo<WarungStoreContextValue>(() => {
     const getTableByToken = (qrToken?: string) => {
@@ -194,50 +401,20 @@ export function WarungStoreProvider({ children }: { children: React.ReactNode })
       }))
     }
 
-    const addTable = (tableNumber: number) => {
-      if (!Number.isInteger(tableNumber) || tableNumber <= 0) {
-        return { ok: false, error: 'Nomor meja harus berupa angka positif.' }
-      }
-      if (tables.some((t) => t.number === tableNumber)) {
-        return { ok: false, error: `Meja ${tableNumber} sudah ada.` }
-      }
-      const next: TableRecord = {
-        id: Date.now(),
-        number: tableNumber,
-        qrToken: generateRandomQrToken(tableNumber),
-        isActive: true,
-      }
-      setTables((prev) => [...prev, next].sort((a, b) => a.number - b.number))
-      return { ok: true }
-    }
-
-    const toggleTableActive = (tableId: number) => {
-      setTables((prev) =>
-        prev.map((t) => (t.id === tableId ? { ...t, isActive: !t.isActive } : t)),
-      )
-    }
-
-    const regenerateTableToken = (tableId: number) => {
-      setTables((prev) =>
-        prev.map((t) =>
-          t.id === tableId ? { ...t, qrToken: generateRandomQrToken(t.number) } : t,
-        ),
-      )
-    }
-
-    const updateSettings = (next: Partial<WarungSettings>) => {
-      setSettings((prev) => ({ ...prev, ...next }))
-    }
-
     return {
       categories,
       toppings,
       menus,
       tables,
+      tablesLoading,
+      tablesError,
       settings,
-      isAdminLoggedIn,
-      loginAdmin: () => setIsAdminLoggedIn(true),
-      logoutAdmin: () => setIsAdminLoggedIn(false),
+      adminUser,
+      isAdminLoggedIn: Boolean(adminUser),
+      isAdminChecking,
+      loginAdmin,
+      logoutAdmin,
+      refreshAdminData,
       getTableByToken,
       getCartForTable,
       getCustomerName,
@@ -250,6 +427,7 @@ export function WarungStoreProvider({ children }: { children: React.ReactNode })
       addTable,
       toggleTableActive,
       regenerateTableToken,
+      deleteTable,
       updateSettings,
     }
   }, [
@@ -257,11 +435,22 @@ export function WarungStoreProvider({ children }: { children: React.ReactNode })
     toppings,
     menus,
     tables,
+    tablesLoading,
+    tablesError,
     settings,
-    isAdminLoggedIn,
+    adminUser,
+    isAdminChecking,
+    loginAdmin,
+    logoutAdmin,
+    refreshAdminData,
     cartsByToken,
     namesByToken,
     billsByToken,
+    addTable,
+    toggleTableActive,
+    regenerateTableToken,
+    deleteTable,
+    updateSettings,
   ])
 
   return <WarungStoreContext.Provider value={value}>{children}</WarungStoreContext.Provider>

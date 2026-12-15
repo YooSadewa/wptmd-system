@@ -126,7 +126,8 @@ export const INITIAL_SETTINGS: WarungSettings = {
   warungName: 'Warung Pempek dan Tekwan Mak Dewa',
   qrisMerchantName: 'QRIS Mak Dewa',
   qrisNmid: 'ID1020304050',
-  sellerPinMasked: '1234',
+  qrisImageUrl: null,
+  hasSellerPin: true,
 }
 
 export const INITIAL_CUSTOMER_BILL: CustomerBill = {
