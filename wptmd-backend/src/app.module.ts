@@ -9,6 +9,11 @@ import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { PublicTablesModule } from './public-tables/public-tables.module.js';
+import { SellerAuthModule } from './seller-auth/seller-auth.module.js';
+import { SellerBillsModule } from './seller-bills/seller-bills.module.js';
+import { SellerCatalogModule } from './seller-catalog/seller-catalog.module.js';
+import { SellerOrdersModule } from './seller-orders/seller-orders.module.js';
+import { SellerReportsModule } from './seller-reports/seller-reports.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -36,6 +41,11 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     AdminTablesModule,
     AdminSettingsModule,
     PublicTablesModule,
+    SellerAuthModule,
+    SellerOrdersModule,
+    SellerBillsModule,
+    SellerReportsModule,
+    SellerCatalogModule,
   ],
   controllers: [AppController],
   providers: [AppService],

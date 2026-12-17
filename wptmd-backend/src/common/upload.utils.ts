@@ -40,8 +40,10 @@ export function detectImageExtension(buffer: Buffer): ImageExt | null {
   return null;
 }
 
-export async function saveQrisImageFile(
+export async function saveImageFile(
   uploadRootDir: string,
+  subDir: string,
+  filePrefix: string,
   buffer: Buffer,
 ): Promise<string> {
   if (buffer.length === 0) {
@@ -56,14 +58,28 @@ export async function saveQrisImageFile(
     throw new BadRequestException('Format gambar harus PNG, JPG, atau WEBP.');
   }
 
-  const qrisDir = resolve(uploadRootDir, 'qris');
-  await mkdir(qrisDir, { recursive: true });
+  const targetDir = resolve(uploadRootDir, subDir);
+  await mkdir(targetDir, { recursive: true });
 
-  const fileName = `qris-${randomUUID()}.${ext}`;
-  const fullPath = join(qrisDir, fileName);
+  const fileName = `${filePrefix}-${randomUUID()}.${ext}`;
+  const fullPath = join(targetDir, fileName);
   await writeFile(fullPath, buffer);
 
-  return `/uploads/qris/${fileName}`;
+  return `/uploads/${subDir}/${fileName}`;
+}
+
+export async function saveQrisImageFile(
+  uploadRootDir: string,
+  buffer: Buffer,
+): Promise<string> {
+  return saveImageFile(uploadRootDir, 'qris', 'qris', buffer);
+}
+
+export async function saveMenuImageFile(
+  uploadRootDir: string,
+  buffer: Buffer,
+): Promise<string> {
+  return saveImageFile(uploadRootDir, 'menus', 'menu', buffer);
 }
 
 export async function removeLocalUploadIfExists(

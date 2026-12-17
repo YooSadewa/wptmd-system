@@ -1,4 +1,11 @@
 import { BillStatus, OrderStatus } from '../generated/prisma/client.js';
+import {
+  computeBillTotals,
+  computeOrderSubtotal,
+  formatJakartaTime,
+  mapOrderItemsHierarchy,
+  type BillOrderItemRecord,
+} from '../common/order-bill.utils.js';
 import type {
   PublicBillDto,
   PublicBillOrderDto,
@@ -6,17 +13,8 @@ import type {
   PublicBillToppingDto,
 } from './public-tables.dto.js';
 
-export interface BillOrderItemRecord {
-  id: number;
-  parentItemId: number | null;
-  menuId: number | null;
-  toppingId: number | null;
-  nameSnapshot: string;
-  priceSnapshot: number;
-  qty: number;
-  note: string | null;
-  cancelledAt: Date | null;
-}
+export type { BillOrderItemRecord };
+export { formatJakartaTime };
 
 export interface BillOrderRecord {
   id: number;
@@ -42,19 +40,8 @@ export interface BillRecordForDto {
   payments: BillPaymentRecord[];
 }
 
-const jakartaTimeFormatter = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Asia/Jakarta',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-});
-
 export function getTableBillCookieName(tableId: number): string {
   return `wptmd_bill_t_${tableId}`;
-}
-
-export function formatJakartaTime(date: Date): string {
-  return jakartaTimeFormatter.format(date);
 }
 
 /**
@@ -69,55 +56,32 @@ export function mapBillToDto(bill: BillRecordForDto): PublicBillDto {
   });
 
   const orderDtos: PublicBillOrderDto[] = sortedOrders.map((order, index) => {
-    const sortedItems = [...order.items].sort((a, b) => a.id - b.id);
-    const childrenByParent = new Map<number, BillOrderItemRecord[]>();
+    const mappedItems = mapOrderItemsHierarchy(order.items);
 
-    for (const item of sortedItems) {
-      if (item.parentItemId !== null) {
-        const list = childrenByParent.get(item.parentItemId) ?? [];
-        list.push(item);
-        childrenByParent.set(item.parentItemId, list);
-      }
-    }
-
-    const topLevelItems = sortedItems.filter((item) => item.parentItemId === null);
-
-    const itemDtos: PublicBillOrderItemDto[] = topLevelItems.map((item) => {
-      const parentCancelled = item.cancelledAt !== null;
-      const children = childrenByParent.get(item.id) ?? [];
-
-      const toppingDtos: PublicBillToppingDto[] = children.map((child) => {
-        const childCancelled = parentCancelled || child.cancelledAt !== null;
-        return {
-          id: child.id,
-          nameSnapshot: child.nameSnapshot,
-          priceSnapshot: child.priceSnapshot,
-          qty: child.qty,
-          isCancelled: childCancelled,
-          subtotal: childCancelled ? 0 : child.priceSnapshot * child.qty,
-        };
-      });
-
-      const baseSubtotal = parentCancelled ? 0 : item.priceSnapshot * item.qty;
-      const toppingsSubtotal = toppingDtos.reduce((sum, t) => sum + t.subtotal, 0);
+    const itemDtos: PublicBillOrderItemDto[] = mappedItems.map((item) => {
+      const toppingDtos: PublicBillToppingDto[] = item.toppings.map((t) => ({
+        id: t.id,
+        nameSnapshot: t.nameSnapshot,
+        priceSnapshot: t.priceSnapshot,
+        qty: t.qty,
+        isCancelled: t.isCancelled,
+        subtotal: t.subtotal,
+      }));
 
       return {
         id: item.id,
-        kind: item.menuId !== null ? 'menu' : 'topping',
+        kind: item.kind,
         nameSnapshot: item.nameSnapshot,
         priceSnapshot: item.priceSnapshot,
         qty: item.qty,
         note: item.note,
-        isCancelled: parentCancelled,
-        subtotal: baseSubtotal + toppingsSubtotal,
+        isCancelled: item.isCancelled,
+        subtotal: item.subtotal,
         toppings: toppingDtos,
       };
     });
 
-    const orderSubtotal =
-      order.status === OrderStatus.rejected
-        ? 0
-        : itemDtos.reduce((sum, item) => sum + item.subtotal, 0);
+    const orderSubtotal = computeOrderSubtotal(order.status, mappedItems);
 
     return {
       id: order.id,
@@ -131,16 +95,7 @@ export function mapBillToDto(bill: BillRecordForDto): PublicBillDto {
     };
   });
 
-  // Rule 5: Total tagihan = jumlah item yang tidak dibatalkan pada pesanan accepted dan delivered.
-  const totalAmount = orderDtos.reduce((sum, order) => {
-    if (order.status === OrderStatus.accepted || order.status === OrderStatus.delivered) {
-      return sum + order.subtotal;
-    }
-    return sum;
-  }, 0);
-
-  const paidAmount = bill.payments.reduce((sum, payment) => sum + payment.amount, 0);
-  const remainingAmount = totalAmount - paidAmount;
+  const totals = computeBillTotals(orderDtos, bill.payments);
 
   return {
     publicId: bill.publicId,
@@ -148,9 +103,9 @@ export function mapBillToDto(bill: BillRecordForDto): PublicBillDto {
     tableNumber: bill.table.number,
     customerName: bill.customerName,
     status: bill.status,
-    totalAmount,
-    paidAmount,
-    remainingAmount,
+    totalAmount: totals.totalAmount,
+    paidAmount: totals.paidAmount,
+    remainingAmount: totals.remainingAmount,
     orders: orderDtos,
   };
 }
