@@ -13,9 +13,10 @@ class PinLoginScreen extends ConsumerStatefulWidget {
 class _PinLoginScreenState extends ConsumerState<PinLoginScreen> {
   String _pin = '';
   String? _errorText;
+  bool _isSubmitting = false;
 
   void _appendDigit(String digit) {
-    if (_pin.length >= 4) return;
+    if (_isSubmitting || _pin.length >= 4) return;
     setState(() {
       _pin += digit;
       _errorText = null;
@@ -23,23 +24,36 @@ class _PinLoginScreenState extends ConsumerState<PinLoginScreen> {
   }
 
   void _backspace() {
-    if (_pin.isEmpty) return;
+    if (_isSubmitting || _pin.isEmpty) return;
     setState(() {
       _pin = _pin.substring(0, _pin.length - 1);
       _errorText = null;
     });
   }
 
-  void _submit() {
+  Future<void> _submit() async {
+    if (_isSubmitting) return;
     if (_pin.length < 4) {
       setState(() => _errorText = 'Masukkan 4 angka PIN terlebih dahulu');
       return;
     }
-    final ok = ref.read(sellerProvider.notifier).loginWithPin(_pin);
-    if (!ok) {
+
+    setState(() {
+      _isSubmitting = true;
+      _errorText = null;
+    });
+
+    final error = await ref.read(sellerProvider.notifier).loginWithPin(_pin);
+    if (!mounted) return;
+
+    if (error != null) {
+      final isOffline = ref.read(sellerProvider).isOffline;
       setState(() {
-        _pin = '';
-        _errorText = 'PIN salah. Silakan coba lagi.';
+        _isSubmitting = false;
+        if (!isOffline) {
+          _pin = '';
+        }
+        _errorText = error;
       });
     }
   }
@@ -47,9 +61,11 @@ class _PinLoginScreenState extends ConsumerState<PinLoginScreen> {
   @override
   Widget build(BuildContext context) {
     final statusText = _errorText ??
-        (_pin.length == 4
-            ? 'PIN siap, tekan Masuk'
-            : 'Ketuk 4 angka PIN kasir');
+        (_isSubmitting
+            ? 'Memeriksa PIN...'
+            : _pin.length == 4
+                ? 'PIN siap, tekan Masuk'
+                : 'Ketuk 4 angka PIN kasir');
 
     return Scaffold(
       backgroundColor: WarungColors.surface,
@@ -149,7 +165,9 @@ class _PinLoginScreenState extends ConsumerState<PinLoginScreen> {
                                 Expanded(
                                   child: _DigitKey(
                                     label: row[i],
-                                    onTap: () => _appendDigit(row[i]),
+                                    onTap: _isSubmitting
+                                        ? null
+                                        : () => _appendDigit(row[i]),
                                   ),
                                 ),
                               ],
@@ -172,7 +190,7 @@ class _PinLoginScreenState extends ConsumerState<PinLoginScreen> {
                                     borderRadius: BorderRadius.circular(12),
                                   ),
                                 ),
-                                onPressed: _backspace,
+                                onPressed: _isSubmitting ? null : _backspace,
                                 child: const Text(
                                   'Hapus',
                                   style: WarungTextStyles.titleLg,
@@ -184,7 +202,8 @@ class _PinLoginScreenState extends ConsumerState<PinLoginScreen> {
                           Expanded(
                             child: _DigitKey(
                               label: '0',
-                              onTap: () => _appendDigit('0'),
+                              onTap:
+                                  _isSubmitting ? null : () => _appendDigit('0'),
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -199,13 +218,23 @@ class _PinLoginScreenState extends ConsumerState<PinLoginScreen> {
                                     borderRadius: BorderRadius.circular(12),
                                   ),
                                 ),
-                                onPressed: _submit,
-                                child: Text(
-                                  'Masuk',
-                                  style: WarungTextStyles.titleLg.copyWith(
-                                    color: WarungColors.onPrimary,
-                                  ),
-                                ),
+                                onPressed: _isSubmitting ? null : _submit,
+                                child: _isSubmitting
+                                    ? const SizedBox(
+                                        width: 24,
+                                        height: 24,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.5,
+                                          color: WarungColors.onPrimary,
+                                        ),
+                                      )
+                                    : Text(
+                                        'Masuk',
+                                        style: WarungTextStyles.titleLg
+                                            .copyWith(
+                                              color: WarungColors.onPrimary,
+                                            ),
+                                      ),
                               ),
                             ),
                           ),
@@ -227,7 +256,7 @@ class _DigitKey extends StatelessWidget {
   const _DigitKey({required this.label, required this.onTap});
 
   final String label;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {

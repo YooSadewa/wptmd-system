@@ -18,8 +18,8 @@ Implementasi sistem pemesanan warung dine-in sesuai [implementation-plan-warung.
 | Prisma (`prisma` / `@prisma/client`) | `7.10.1` |
 | React (`react`) | `19.3.1` |
 | Vite (`vite`) | `8.4.2` |
-| Flutter | `3.47.4` (channel `stable`) |
-| Dart SDK | `3.13.3` |
+| Flutter | `3.50.3` (channel `stable`) |
+| Dart SDK | `3.14.3` |
 
 ## Setup & Menjalankan Secara Lokal
 
@@ -51,7 +51,11 @@ npm run dev
 
 ### 3. Mobile (`wptmd-frontend-flutter`)
 
+Arahkan alamat backend lewat `--dart-define=API_BASE_URL` (default `http://10.0.2.2:3000` untuk Android Emulator):
+
 ```bash
 cd wptmd-frontend-flutter
-flutter run
+flutter run --dart-define=API_BASE_URL=http://10.0.2.2:3000
 ```
+
+Paket utama: `flutter_riverpod`, `dio`, `flutter_secure_storage`, `image_picker`.

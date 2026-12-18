@@ -14,6 +14,9 @@ class WarungSellerApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final isInitializing = ref.watch(
+      sellerProvider.select((s) => s.isInitializing),
+    );
     final isAuthenticated = ref.watch(
       sellerProvider.select((s) => s.isAuthenticated),
     );
@@ -22,9 +25,32 @@ class WarungSellerApp extends ConsumerWidget {
       title: 'Warung Mak Dewa - Penjual',
       debugShowCheckedModeBanner: false,
       theme: buildWarungTheme(),
-      home: isAuthenticated
-          ? const OwnerShellScreen()
-          : const PinLoginScreen(),
+      home: isInitializing
+          ? const _BootstrapLoadingScreen()
+          : isAuthenticated
+              ? const OwnerShellScreen()
+              : const PinLoginScreen(),
+    );
+  }
+}
+
+class _BootstrapLoadingScreen extends StatelessWidget {
+  const _BootstrapLoadingScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Scaffold(
+      backgroundColor: WarungColors.surface,
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircularProgressIndicator(color: WarungColors.primary),
+            SizedBox(height: 16),
+            Text('Memuat sesi penjual...', style: WarungTextStyles.titleLg),
+          ],
+        ),
+      ),
     );
   }
 }

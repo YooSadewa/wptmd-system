@@ -13,15 +13,35 @@ class OwnerShellScreen extends ConsumerStatefulWidget {
   ConsumerState<OwnerShellScreen> createState() => _OwnerShellScreenState();
 }
 
-class _OwnerShellScreenState extends ConsumerState<OwnerShellScreen> {
+class _OwnerShellScreenState extends ConsumerState<OwnerShellScreen>
+    with WidgetsBindingObserver {
   int _tabIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.read(sellerProvider.notifier).onAppResumed();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(sellerProvider);
     final notifier = ref.read(sellerProvider.notifier);
 
-    final tabs = const [
+    const tabs = [
       OrdersTab(),
       BillsTab(),
       MenuTab(),
@@ -53,9 +73,14 @@ class _OwnerShellScreenState extends ConsumerState<OwnerShellScreen> {
                     ),
                     TextButton(
                       onPressed: () {
+                        final url = state.appVersionInfo?.downloadUrl;
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Memeriksa pembaruan aplikasi...'),
+                          SnackBar(
+                            content: Text(
+                              url != null
+                                  ? 'Versi ${state.appVersionInfo?.latestVersion} tersedia di: $url'
+                                  : 'Versi ${state.appVersionInfo?.latestVersion ?? ''} tersedia.',
+                            ),
                           ),
                         );
                       },
@@ -73,23 +98,34 @@ class _OwnerShellScreenState extends ConsumerState<OwnerShellScreen> {
             if (state.isOffline)
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 10,
+                ),
                 color: WarungColors.primary,
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Row(
-                      children: [
-                        const Icon(Icons.wifi_off, color: WarungColors.onPrimary),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Tidak ada internet',
-                          style: WarungTextStyles.titleLg.copyWith(
+                    Expanded(
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.wifi_off,
                             color: WarungColors.onPrimary,
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              'Tidak ada internet',
+                              style: WarungTextStyles.titleLg.copyWith(
+                                color: WarungColors.onPrimary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
+                    const SizedBox(width: 8),
                     SizedBox(
                       height: 48,
                       child: ElevatedButton(
@@ -97,7 +133,7 @@ class _OwnerShellScreenState extends ConsumerState<OwnerShellScreen> {
                           backgroundColor: WarungColors.surfaceCard,
                           foregroundColor: WarungColors.primary,
                         ),
-                        onPressed: () => notifier.setOffline(false),
+                        onPressed: () => notifier.refreshAll(),
                         child: Text(
                           'Coba Lagi',
                           style: WarungTextStyles.titleMd.copyWith(

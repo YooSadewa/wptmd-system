@@ -28,17 +28,19 @@ class OrdersTab extends ConsumerWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Pesanan', style: WarungTextStyles.headlineLg),
-                  Text(
-                    'Urutan paling lama di atas',
-                    style: WarungTextStyles.bodyLg.copyWith(
-                      color: WarungColors.onSurfaceMuted,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Pesanan', style: WarungTextStyles.headlineLg),
+                    Text(
+                      'Urutan paling lama di atas',
+                      style: WarungTextStyles.bodyLg.copyWith(
+                        color: WarungColors.onSurfaceMuted,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               Row(
                 children: [
@@ -61,7 +63,21 @@ class OrdersTab extends ConsumerWidget {
                   IconButton(
                     tooltip: 'Keluar',
                     icon: const Icon(Icons.logout),
-                    onPressed: notifier.logout,
+                    onPressed: () async {
+                      final ok = await showWarungConfirmDialog(
+                        context: context,
+                        icon: Icons.logout,
+                        iconBgColor: WarungColors.primaryContainer,
+                        iconColor: WarungColors.onPrimaryContainer,
+                        title: 'Keluar dari akun penjual?',
+                        description:
+                            'Anda perlu memasukkan PIN lagi untuk membuka aplikasi.',
+                        confirmLabel: 'Ya, Keluar',
+                      );
+                      if (ok) {
+                        await notifier.logout();
+                      }
+                    },
                   ),
                 ],
               ),
@@ -69,76 +85,88 @@ class OrdersTab extends ConsumerWidget {
           ),
         ),
         Expanded(
-          child: activeOrders.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 80,
-                          height: 80,
-                          decoration: const BoxDecoration(
-                            color: WarungColors.surfaceMuted,
-                            shape: BoxShape.circle,
-                          ),
-                          alignment: Alignment.center,
-                          child: const Icon(
-                            Icons.inbox_outlined,
-                            size: 40,
-                            color: WarungColors.onSurfaceMuted,
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        const Text(
-                          'Belum ada pesanan',
-                          style: WarungTextStyles.headlineLg,
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          'Pesanan baru dari meja pelanggan akan muncul otomatis di sini.',
-                          style: WarungTextStyles.bodyLg.copyWith(
-                            color: WarungColors.onSurfaceMuted,
-                          ),
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: 20),
-                        SizedBox(
-                          width: double.infinity,
-                          height: 56,
-                          child: OutlinedButton(
-                            style: OutlinedButton.styleFrom(
-                              backgroundColor: WarungColors.surfaceCard,
-                              foregroundColor: WarungColors.onSurface,
-                              side: const BorderSide(
-                                color: WarungColors.outline,
-                                width: 2,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                            ),
-                            onPressed: notifier.refreshOrders,
-                            child: const Text(
-                              'Muat Ulang',
-                              style: WarungTextStyles.titleLg,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+          child: state.isLoading && activeOrders.isEmpty
+              ? const Center(
+                  child: CircularProgressIndicator(color: WarungColors.primary),
                 )
-              : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-                  itemCount: activeOrders.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 16),
-                  itemBuilder: (ctx, index) {
-                    final order = activeOrders[index];
-                    return _OrderCard(order: order);
-                  },
+              : RefreshIndicator(
+                  color: WarungColors.primary,
+                  onRefresh: () => notifier.refreshOrdersAndBills(),
+                  child: activeOrders.isEmpty
+                      ? ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.all(24),
+                          children: [
+                            const SizedBox(height: 48),
+                            Center(
+                              child: Container(
+                                width: 80,
+                                height: 80,
+                                decoration: const BoxDecoration(
+                                  color: WarungColors.surfaceMuted,
+                                  shape: BoxShape.circle,
+                                ),
+                                alignment: Alignment.center,
+                                child: const Icon(
+                                  Icons.inbox_outlined,
+                                  size: 40,
+                                  color: WarungColors.onSurfaceMuted,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            const Text(
+                              'Belum ada pesanan',
+                              style: WarungTextStyles.headlineLg,
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'Pesanan baru dari meja pelanggan akan muncul otomatis di sini.',
+                              style: WarungTextStyles.bodyLg.copyWith(
+                                color: WarungColors.onSurfaceMuted,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 20),
+                            SizedBox(
+                              width: double.infinity,
+                              height: 56,
+                              child: OutlinedButton(
+                                style: OutlinedButton.styleFrom(
+                                  backgroundColor: WarungColors.surfaceCard,
+                                  foregroundColor: WarungColors.onSurface,
+                                  side: const BorderSide(
+                                    color: WarungColors.outline,
+                                    width: 2,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                                onPressed: () =>
+                                    notifier.refreshOrdersAndBills(),
+                                child: const Text(
+                                  'Muat Ulang',
+                                  style: WarungTextStyles.titleLg,
+                                ),
+                              ),
+                            ),
+                          ],
+                        )
+                      : ListView.separated(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                          itemCount: activeOrders.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 16),
+                          itemBuilder: (ctx, index) {
+                            final order = activeOrders[index];
+                            return _OrderCard(
+                              order: order,
+                              isBusy: state.busyOrderIds.contains(order.id),
+                            );
+                          },
+                        ),
                 ),
         ),
       ],
@@ -147,9 +175,22 @@ class OrdersTab extends ConsumerWidget {
 }
 
 class _OrderCard extends ConsumerWidget {
-  const _OrderCard({required this.order});
+  const _OrderCard({required this.order, required this.isBusy});
 
   final SellerOrder order;
+  final bool isBusy;
+
+  Future<void> _runWithFeedback(
+    BuildContext context,
+    Future<String?> Function() action,
+  ) async {
+    final err = await action();
+    if (err != null && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(err)),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -180,28 +221,30 @@ class _OrderCard extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'MEJA ${order.tableNumber}',
-                    style: WarungTextStyles.displayTable,
-                  ),
-                  Text.rich(
-                    TextSpan(
-                      text: 'Pemesan: ',
-                      style: WarungTextStyles.bodyLg,
-                      children: [
-                        TextSpan(
-                          text: order.customerName,
-                          style: WarungTextStyles.bodyLg.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'MEJA ${order.tableNumber}',
+                      style: WarungTextStyles.displayTable,
                     ),
-                  ),
-                ],
+                    Text.rich(
+                      TextSpan(
+                        text: 'Pemesan: ',
+                        style: WarungTextStyles.bodyLg,
+                        children: [
+                          TextSpan(
+                            text: order.customerName,
+                            style: WarungTextStyles.bodyLg.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
@@ -228,8 +271,8 @@ class _OrderCard extends ConsumerWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    '${order.minutesAgo} menit lalu',
-                    style: WarungTextStyles.bodyLg.copyWith(
+                    order.timeAgoLabel,
+                    style: WarungTextStyles.bodyMd.copyWith(
                       color: WarungColors.onSurfaceMuted,
                     ),
                   ),
@@ -237,6 +280,22 @@ class _OrderCard extends ConsumerWidget {
               ),
             ],
           ),
+          if (order.note != null && order.note!.trim().isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: isNew ? WarungColors.surfaceCard : WarungColors.surface,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: WarungColors.outlineVariant),
+              ),
+              child: Text(
+                'Catatan pesanan: ${order.note}',
+                style: WarungTextStyles.bodyMd,
+              ),
+            ),
+          ],
           const Divider(height: 20),
           Column(
             children: order.items.map((item) {
@@ -275,21 +334,31 @@ class _OrderCard extends ConsumerWidget {
                               minimumSize: const Size(48, 48),
                               foregroundColor: WarungColors.primary,
                             ),
-                            onPressed: () async {
-                              final ok = await showWarungConfirmDialog(
-                                context: context,
-                                icon: Icons.warning_amber_rounded,
-                                iconBgColor: WarungColors.primaryContainer,
-                                iconColor: WarungColors.onPrimaryContainer,
-                                title: 'Batalkan ${item.nameSnapshot}?',
-                                description:
-                                    'Item ini tidak akan dihitung ke dalam tagihan Meja ${order.tableNumber}.',
-                                confirmLabel: 'Ya, Batalkan',
-                              );
-                              if (ok) {
-                                notifier.cancelOrderItem(order.id, item.id);
-                              }
-                            },
+                            onPressed: isBusy
+                                ? null
+                                : () async {
+                                    final ok = await showWarungConfirmDialog(
+                                      context: context,
+                                      icon: Icons.warning_amber_rounded,
+                                      iconBgColor:
+                                          WarungColors.primaryContainer,
+                                      iconColor:
+                                          WarungColors.onPrimaryContainer,
+                                      title: 'Batalkan ${item.nameSnapshot}?',
+                                      description:
+                                          'Item ini tidak akan dihitung ke dalam tagihan Meja ${order.tableNumber}.',
+                                      confirmLabel: 'Ya, Batalkan',
+                                    );
+                                    if (ok && context.mounted) {
+                                      await _runWithFeedback(
+                                        context,
+                                        () => notifier.cancelOrderItem(
+                                          order.id,
+                                          item.id,
+                                        ),
+                                      );
+                                    }
+                                  },
                             child: Text(
                               'Batalkan',
                               style: WarungTextStyles.labelLg.copyWith(
@@ -314,7 +383,7 @@ class _OrderCard extends ConsumerWidget {
                           color: WarungColors.onSurfaceMuted,
                         ),
                       ),
-                    if (item.note != null) ...[
+                    if (item.note != null && item.note!.trim().isNotEmpty) ...[
                       const SizedBox(height: 6),
                       Container(
                         width: double.infinity,
@@ -358,21 +427,27 @@ class _OrderCard extends ConsumerWidget {
                           borderRadius: BorderRadius.circular(12),
                         ),
                       ),
-                      onPressed: () async {
-                        final ok = await showWarungConfirmDialog(
-                          context: context,
-                          icon: Icons.warning_amber_rounded,
-                          iconBgColor: WarungColors.primaryContainer,
-                          iconColor: WarungColors.onPrimaryContainer,
-                          title: 'Tolak pesanan Meja ${order.tableNumber}?',
-                          description:
-                              'Pesanan atas nama ${order.customerName} akan dibatalkan dan pelanggan di Meja ${order.tableNumber} akan diberi tahu.',
-                          confirmLabel: 'Ya, Tolak',
-                        );
-                        if (ok) {
-                          notifier.rejectOrder(order.id);
-                        }
-                      },
+                      onPressed: isBusy
+                          ? null
+                          : () async {
+                              final ok = await showWarungConfirmDialog(
+                                context: context,
+                                icon: Icons.warning_amber_rounded,
+                                iconBgColor: WarungColors.primaryContainer,
+                                iconColor: WarungColors.onPrimaryContainer,
+                                title:
+                                    'Tolak pesanan Meja ${order.tableNumber}?',
+                                description:
+                                    'Pesanan atas nama ${order.customerName} akan dibatalkan dan pelanggan di Meja ${order.tableNumber} akan diberi tahu.',
+                                confirmLabel: 'Ya, Tolak',
+                              );
+                              if (ok && context.mounted) {
+                                await _runWithFeedback(
+                                  context,
+                                  () => notifier.rejectOrder(order.id),
+                                );
+                              }
+                            },
                       child: Text(
                         'Tolak',
                         style: WarungTextStyles.titleLg.copyWith(
@@ -394,9 +469,14 @@ class _OrderCard extends ConsumerWidget {
                           borderRadius: BorderRadius.circular(12),
                         ),
                       ),
-                      onPressed: () => notifier.acceptOrder(order.id),
+                      onPressed: isBusy
+                          ? null
+                          : () => _runWithFeedback(
+                              context,
+                              () => notifier.acceptOrder(order.id),
+                            ),
                       child: Text(
-                        'Terima',
+                        isBusy ? 'Memproses...' : 'Terima',
                         style: WarungTextStyles.titleLg.copyWith(
                           color: WarungColors.onSuccess,
                         ),
@@ -418,9 +498,14 @@ class _OrderCard extends ConsumerWidget {
                     borderRadius: BorderRadius.circular(12),
                   ),
                 ),
-                onPressed: () => notifier.deliverOrder(order.id),
+                onPressed: isBusy
+                    ? null
+                    : () => _runWithFeedback(
+                        context,
+                        () => notifier.deliverOrder(order.id),
+                      ),
                 child: Text(
-                  'Sudah Diantar',
+                  isBusy ? 'Memproses...' : 'Sudah Diantar',
                   style: WarungTextStyles.titleLg.copyWith(
                     color: WarungColors.onPrimary,
                   ),

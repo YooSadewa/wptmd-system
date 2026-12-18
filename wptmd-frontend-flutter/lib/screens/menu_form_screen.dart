@@ -1,5 +1,8 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
+import '../config/api_config.dart';
 import '../models/seller_models.dart';
 import '../state/seller_provider.dart';
 import '../theme/warung_theme.dart';
@@ -20,16 +23,21 @@ class _MenuFormScreenState extends ConsumerState<MenuFormScreen> {
   late final TextEditingController _priceCtrl;
   late int _categoryId;
   late Set<int> _selectedToppingIds;
+  String? _pickedPhotoPath;
+  bool _removeExistingPhoto = false;
+  bool _isSaving = false;
 
   @override
   void initState() {
     super.initState();
     final editing = widget.editingMenu;
+    final categories = ref.read(sellerProvider).categories;
     _nameCtrl = TextEditingController(text: editing?.name ?? '');
     _priceCtrl = TextEditingController(
       text: editing != null ? formatRupiah(editing.price) : '',
     );
-    _categoryId = editing?.categoryId ?? 1;
+    _categoryId = editing?.categoryId ??
+        (categories.isNotEmpty ? categories.first.id : 1);
     _selectedToppingIds = Set<int>.from(editing?.toppingIds ?? const []);
   }
 
@@ -51,7 +59,94 @@ class _MenuFormScreenState extends ConsumerState<MenuFormScreen> {
     }
   }
 
+  Future<void> _pickPhoto(ImageSource source) async {
+    try {
+      final picker = ImagePicker();
+      final picked = await picker.pickImage(
+        source: source,
+        maxWidth: 1024,
+        maxHeight: 1024,
+        imageQuality: 75,
+      );
+      if (picked == null || !mounted) return;
+      setState(() {
+        _pickedPhotoPath = picked.path;
+        _removeExistingPhoto = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Gagal mengambil foto. Periksa izin kamera/galeri.'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _showPhotoSourceSheet() async {
+    final hasPhoto =
+        _pickedPhotoPath != null ||
+        (!_removeExistingPhoto && widget.editingMenu?.photoPath != null);
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: WarungColors.surfaceCard,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.photo_camera_outlined),
+                  title: const Text('Kamera', style: WarungTextStyles.titleLg),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    _pickPhoto(ImageSource.camera);
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.photo_library_outlined),
+                  title: const Text('Galeri', style: WarungTextStyles.titleLg),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    _pickPhoto(ImageSource.gallery);
+                  },
+                ),
+                if (hasPhoto)
+                  ListTile(
+                    leading: const Icon(
+                      Icons.delete_outline,
+                      color: WarungColors.primary,
+                    ),
+                    title: Text(
+                      'Hapus Foto',
+                      style: WarungTextStyles.titleLg.copyWith(
+                        color: WarungColors.primary,
+                      ),
+                    ),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      setState(() {
+                        _pickedPhotoPath = null;
+                        _removeExistingPhoto = true;
+                      });
+                    },
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Future<void> _save() async {
+    if (_isSaving) return;
     final name = _nameCtrl.text.trim();
     final price = parseRupiahDigits(_priceCtrl.text);
     if (name.isEmpty || price <= 0) {
@@ -76,20 +171,73 @@ class _MenuFormScreenState extends ConsumerState<MenuFormScreen> {
       if (!confirmed || !mounted) return;
     }
 
-    ref.read(sellerProvider.notifier).saveMenu(
+    setState(() => _isSaving = true);
+    final err = await ref.read(sellerProvider.notifier).saveMenu(
           existingId: editing?.id,
           name: name,
           price: price,
           categoryId: _categoryId,
           toppingIds: _selectedToppingIds.toList(),
+          photoFilePath: _pickedPhotoPath,
+          removePhoto: _removeExistingPhoto,
         );
-    if (mounted) Navigator.of(context).pop();
+
+    if (!mounted) return;
+    setState(() => _isSaving = false);
+
+    if (err != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+      return;
+    }
+    Navigator.of(context).pop();
+  }
+
+  Widget _buildPhotoPreview() {
+    if (_pickedPhotoPath != null) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: Image.file(
+          File(_pickedPhotoPath!),
+          width: 72,
+          height: 72,
+          fit: BoxFit.cover,
+        ),
+      );
+    }
+
+    final existingUrl = !_removeExistingPhoto
+        ? ApiConfig.resolveMediaUrl(widget.editingMenu?.photoPath)
+        : null;
+    if (existingUrl != null) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: Image.network(
+          existingUrl,
+          width: 72,
+          height: 72,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => const Icon(
+            Icons.restaurant,
+            color: WarungColors.onAccentContainer,
+          ),
+        ),
+      );
+    }
+
+    return const Icon(
+      Icons.restaurant,
+      color: WarungColors.onAccentContainer,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(sellerProvider);
     final editing = widget.editingMenu;
+    final categoryItems = state.categories;
+    final validCategoryId = categoryItems.any((c) => c.id == _categoryId)
+        ? _categoryId
+        : (categoryItems.isNotEmpty ? categoryItems.first.id : null);
 
     return Scaffold(
       backgroundColor: WarungColors.surface,
@@ -182,7 +330,7 @@ class _MenuFormScreenState extends ConsumerState<MenuFormScreen> {
                         const Text('Kategori', style: WarungTextStyles.titleLg),
                         const SizedBox(height: 6),
                         DropdownButtonFormField<int>(
-                          initialValue: _categoryId,
+                          initialValue: validCategoryId,
                           decoration: InputDecoration(
                             filled: true,
                             fillColor: WarungColors.surface,
@@ -190,7 +338,7 @@ class _MenuFormScreenState extends ConsumerState<MenuFormScreen> {
                               borderRadius: BorderRadius.circular(12),
                             ),
                           ),
-                          items: state.categories
+                          items: categoryItems
                               .map(
                                 (c) => DropdownMenuItem<int>(
                                   value: c.id,
@@ -221,10 +369,7 @@ class _MenuFormScreenState extends ConsumerState<MenuFormScreen> {
                                 borderRadius: BorderRadius.circular(8),
                                 border: Border.all(color: WarungColors.outline),
                               ),
-                              child: const Icon(
-                                Icons.restaurant,
-                                color: WarungColors.onAccentContainer,
-                              ),
+                              child: _buildPhotoPreview(),
                             ),
                             const SizedBox(width: 12),
                             Expanded(
@@ -242,15 +387,9 @@ class _MenuFormScreenState extends ConsumerState<MenuFormScreen> {
                                       borderRadius: BorderRadius.circular(12),
                                     ),
                                   ),
-                                  onPressed: () {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text(
-                                          'Pilih foto menu dari kamera atau galeri.',
-                                        ),
-                                      ),
-                                    );
-                                  },
+                                  onPressed: _isSaving
+                                      ? null
+                                      : _showPhotoSourceSheet,
                                   icon: const Icon(Icons.photo_camera_outlined),
                                   label: const Text(
                                     'Ambil Foto',
@@ -269,7 +408,9 @@ class _MenuFormScreenState extends ConsumerState<MenuFormScreen> {
                     color: WarungColors.surfaceCard,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
-                      side: const BorderSide(color: WarungColors.outlineVariant),
+                      side: const BorderSide(
+                        color: WarungColors.outlineVariant,
+                      ),
                     ),
                     child: Padding(
                       padding: const EdgeInsets.all(16),
@@ -323,9 +464,9 @@ class _MenuFormScreenState extends ConsumerState<MenuFormScreen> {
                           borderRadius: BorderRadius.circular(12),
                         ),
                       ),
-                      onPressed: _save,
+                      onPressed: _isSaving ? null : _save,
                       child: Text(
-                        'Simpan',
+                        _isSaving ? 'Menyimpan...' : 'Simpan',
                         style: WarungTextStyles.titleLg.copyWith(
                           color: WarungColors.onPrimary,
                         ),
@@ -349,12 +490,23 @@ class _MenuFormScreenState extends ConsumerState<MenuFormScreen> {
                             borderRadius: BorderRadius.circular(12),
                           ),
                         ),
-                        onPressed: () {
-                          ref
-                              .read(sellerProvider.notifier)
-                              .toggleMenuHidden(editing.id);
-                          Navigator.of(context).pop();
-                        },
+                        onPressed: _isSaving
+                            ? null
+                            : () async {
+                                setState(() => _isSaving = true);
+                                final err = await ref
+                                    .read(sellerProvider.notifier)
+                                    .toggleMenuHidden(editing);
+                                if (!context.mounted) return;
+                                setState(() => _isSaving = false);
+                                if (err != null) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text(err)),
+                                  );
+                                } else {
+                                  Navigator.of(context).pop();
+                                }
+                              },
                         child: Text(
                           editing.isHidden ? 'Tampilkan' : 'Sembunyikan',
                           style: WarungTextStyles.titleLg,
